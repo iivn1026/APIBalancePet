@@ -43,6 +43,24 @@
 
 导入图片会在本机保存独立副本，因此移动原图不会影响桌宠。透明 PNG / WebP 保留透明背景；普通 JPG 保留原背景，不会自动抠图。动图仅显示第一帧。Windows 色键透明采用二值边缘，半透明部分不会完整保留。
 
+## 任务栏余额条（Windows 常驻）
+
+`tray_bar.py` 是独立的 Windows 常驻小工具，和桌宠共用 `settings.json` 里的连接配置与查询逻辑，只为一抬眼就能看到余额：
+
+```powershell
+.venv\Scripts\python.exe tray_bar.py
+```
+
+- 默认停在主屏工作区右下角（任务栏托盘区上方），常驻显示余额；低于阈值时胶囊与数字变为粉红，气泡内标注“余额偏低”。
+
+- 左键单击：展开或收起云朵气泡，查看余额标签、状态与模型用量；已配置 Key 时同时刷新。
+
+- 按住左键拖动：移动位置，松手后记住坐标；右键：立即刷新、设置、退出。
+
+- 设置窗口只保留请求地址、接口路径、API Key、刷新间隔与低余额阈值；在桌宠设置里修改连接信息后，余额条会自动重新加载并刷新。
+
+- 预览模式使用模拟数据且不读取配置：`tray_bar.py --preview`。
+
 ## 接口兼容性
 
 本项目支持兼容下述 JSON 结构的余额接口，**不是任意服务商都通用**。能调用模型的 API Key，不一定有余额或模型统计查询权限。更换接口路径不会自动适配不同的认证方式或响应结构。
@@ -105,15 +123,16 @@ Accept: application/json
 
 ```text
 %LOCALAPPDATA%\APIBalancePet\settings.json
+%LOCALAPPDATA%\APIBalancePet\bar.json
 %LOCALAPPDATA%\APIBalancePet\images\
 ```
 
 - 默认请求地址、API Key、自定义图片路径均为空，不读取旧版 `BalancePet` 的配置。
-- Key 用 Windows DPAPI 加密，其他设置为普通 JSON；图片副本留在本机。
+- Key 用 Windows DPAPI 加密，其他设置为普通 JSON；`bar.json` 只保存余额条窗口坐标；图片副本留在本机。
 - 不上传图片，不调用聊天或生图模型，不添加开机启动，不发送遥测。
 - 开启余额查询时，仅向用户配置的地址发送 Key。请自行确认填写的站点地址。
 - DPAPI 保护静态文件，无法阻止已经控制当前 Windows 用户的程序读取。
-- 删除 `settings.json` 可重置配置；删除 `images` 目录可清理导入图片。程序关闭后可直接删除本文件夹。
+- 删除 `settings.json` 可重置配置；删除 `bar.json` 可重置余额条位置；删除 `images` 目录可清理导入图片。程序关闭后可直接删除本文件夹。
 
 仓库应只包含源码、默认素材、文档与测试，不应提交本机配置、Key 或导入图片。
 
@@ -139,13 +158,15 @@ python -m venv .venv
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe build.py
+.venv\Scripts\python.exe build.py              # 桌宠：dist\APIBalancePet.exe
+.venv\Scripts\python.exe build.py --app tray   # 余额条：dist\APIBalanceTray.exe
+.venv\Scripts\python.exe build.py --app all    # 两个都构建
 ```
 
 生成文件：
 
 ```text
-dist/APIBalancePet.exe
+dist/APIBalancePet.exe       # 或 --app tray 时的 dist/APIBalanceTray.exe
 dist/SHA256SUMS.txt
 ```
 
@@ -158,15 +179,17 @@ dist/SHA256SUMS.txt
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 .venv\Scripts\python.exe balance_pet.py --preview --smoke-test
+.venv\Scripts\python.exe tray_bar.py --preview --smoke-test
 ```
 
-测试使用保留示例域名和模拟响应，覆盖余额解析、实际费用字段、日期范围、路径校验、图片导入及 Windows 加密读写，不需要真实 API Key。加密测试需要 Windows。图形冒烟测试启动后自动退出。
+测试使用保留示例域名和模拟响应，覆盖余额解析、实际费用字段、日期范围、路径校验、图片导入、余额条位置与胶囊绘制及 Windows 加密读写，不需要真实 API Key。加密测试与图形冒烟测试需要 Windows；图形冒烟测试启动后自动退出。
 
 ## 文件结构
 
 ```text
 APIBalancePet/
-├── balance_pet.py          # 查询、配置、设置页、桌宠逻辑
+├── balance_pet.py          # 桌宠：查询、配置、设置页、桌宠逻辑
+├── tray_bar.py             # 任务栏余额条：常驻胶囊、设置、详情气泡
 ├── thought_bubble.py       # 云朵气泡与用量翻页
 ├── avatar.png             # 默认透明角色图
 ├── pet.ico                # 默认程序图标
