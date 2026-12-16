@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import importlib.util
 import tempfile
 import unittest
+from unittest.mock import patch
 from decimal import Decimal
 
 source = Path(__file__).resolve().parents[1] / 'tray_bar.py'
@@ -36,6 +37,22 @@ class TrayBarTests(unittest.TestCase):
         self.assertTrue(m.low_balance(Decimal('5.00'), '5'))
         self.assertFalse(m.low_balance(Decimal('5.01'), '5'))
         self.assertFalse(m.low_balance(None, '5'))
+
+    def test_preview_never_persists_settings_or_position(self):
+        app=m.TrayBar.__new__(m.TrayBar)
+        app.preview=True
+        app.dragged=True
+        app.x,app.y=100,200
+        with patch.object(m.core,'save_config') as save_config,patch.object(m,'save_bar_state') as save_position:
+            app.persist_settings(dict(m.core.DEFAULT))
+            app.release(None)
+            save_config.assert_not_called()
+            save_position.assert_not_called()
+        app.preview=False
+        with patch.object(m.core,'save_config') as save_config:
+            cfg=dict(m.core.DEFAULT)
+            app.persist_settings(cfg)
+            save_config.assert_called_once_with(cfg)
 
     def test_pill_image_color_key_and_tone(self):
         normal = m.pill_image(120, 36)

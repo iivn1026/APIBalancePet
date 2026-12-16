@@ -194,7 +194,8 @@ class TrayBar:
 
     def release(self, e):
         if self.dragged:
-            save_bar_state(self.x, self.y)
+            if not self.preview:
+                save_bar_state(self.x, self.y)
             return
         self.menu.unpost()
         if self.cloud_was_visible:
@@ -275,6 +276,10 @@ class TrayBar:
                 self.results.put((generation, None, '查询失败，请检查设置后重试。'))
         threading.Thread(target=worker, daemon=True).start()
 
+    def persist_settings(self, cfg):
+        if not self.preview:
+            core.save_config(cfg)
+
     def settings(self):
         self.bubble.hide()
         if self.dialog and self.dialog.winfo_exists():
@@ -313,7 +318,7 @@ class TrayBar:
                     raise ValueError('刷新间隔需为 60～86400 秒。')
                 if core.number(cfg['threshold']) < 0:
                     raise ValueError('阈值不能小于 0。')
-                core.save_config(cfg)
+                self.persist_settings(cfg)
             except (ValueError, OSError) as e:
                 messagebox.showerror('无法保存', str(e), parent=d)
                 return
