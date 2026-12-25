@@ -1,17 +1,28 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI;
+
 namespace ApiBalancePet;
 
 // Row types behind the item templates in App.xaml. The XAML compiler only resolves
 // x:DataType from files that are part of the main project, so they live here rather
 // than next to the windows that build the rows.
 
-public sealed record DraftRow(Account Account, bool IsMenuBar, AccountState? State)
+/// One account card: thrown away and rebuilt whenever the account or its state changes.
+public sealed record AccountRow(Account Account, AccountState? State, bool IsMenuBar)
 {
-    public string Name => string.IsNullOrWhiteSpace(Account.Name) ? "未命名连接" : Account.Name;
-    public string Summary => State?.Snapshot is { } snapshot
-        ? (State.HasError ? AmountText.MenuBar(snapshot.Amount, snapshot.Unit) + " · 刷新失败"
-            : snapshot.Unlimited ? "不限额" : AmountText.MenuBar(snapshot.Amount, snapshot.Unit))
-        : State?.Error ?? (string.IsNullOrWhiteSpace(Account.Address) ? "尚未配置地址" : Account.Address);
+    public string Primary => State?.Primary ?? "—";
+    public string Secondary => State?.Secondary ?? "尚未刷新";
+    public string ErrorText => State?.ErrorText ?? "";
+    public Visibility ErrorBadge => State?.ErrorBadge ?? Visibility.Collapsed;
+    public Visibility LowBadge => State?.LowBadge ?? Visibility.Collapsed;
     public Visibility MenuBarBadge => IsMenuBar ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LoadingBadge => State?.LoadingBadge ?? Visibility.Collapsed;
+    public IReadOnlyList<ModelRow> Models => State?.Models ?? [];
+    public Brush AmountBrush => Low ? new SolidColorBrush(Microsoft.UI.Colors.HotPink) : State?.AmountBrush ?? Brushes.White;
+    private bool Low => State is { Low: true };
 }
+
+public sealed record SelectionItem(Account Account, AccountRow Row);
 
 public sealed record ErrorItem(string Text);

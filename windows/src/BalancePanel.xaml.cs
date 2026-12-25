@@ -19,26 +19,35 @@ public sealed partial class BalancePanel : UserControl
         this.openSettings = openSettings;
         RefreshButton.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
         model.AccountsChanged += (_, _) => Reload();
+        // Results arrive through MenuBarState; rebuild the cards so they show the new numbers.
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppModel.MenuBarState)) Reload();
+            else if (e.PropertyName == nameof(AppModel.MenuBarAccountId)) Reload();
+        };
         Reload();
+    }
+
+    /// Newest result time across the visible accounts.
+    private static string UpdatedTextFor(IEnumerable<AccountRow> rows)
+    {
+        var times = rows.Select(r => r.State?.Snapshot?.FetchedAt).Where(t => t is not null).ToList();
+        return times.Count == 0 ? "尚未刷新" : "上次更新 " + AmountText.Time(times.Max()!.Value);
     }
 
     public void Reload()
     {
         if (model is null) return;
+        var rows = model.States.Where(s => s.Account.Enabled)
+            .Select(s => new AccountRow(s.Account, s, s.Account.Id == model.Settings.MenuBarAccountId))
+            .ToList();
+        // The rows are immutable snapshots; rebind them so a refresh shows new numbers.
         AccountList.ItemsSource = null;
-        var states = model.States.Where(s => s.Account.Enabled).ToList();
-        AccountList.ItemsSource = states;
-        var empty = states.Count == 0;
+        AccountList.ItemsSource = rows;
+        var empty = rows.Count == 0;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ListScroller.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        var latest = states.Select(s => s.Snapshot?.FetchedAt).Where(t => t is not null).Max();
-        UpdatedText.Text = latest is null ? "尚未刷新" : "上次更新 " + AmountText.Time(latest.Value);
-        model.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName != nameof(AppModel.MenuBarState)) return;
-            var times = model.States.Select(s => s.Snapshot?.FetchedAt).Where(t => t is not null).ToList();
-            UpdatedText.Text = times.Count == 0 ? "尚未刷新" : "上次更新 " + AmountText.Time(times.Max()!.Value);
-        };
+        UpdatedText.Text = UpdatedTextFor(rows);
     }
 
     private void RefreshAll_Click(object sender, RoutedEventArgs e) => model?.RefreshAll();

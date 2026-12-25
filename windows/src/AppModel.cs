@@ -136,6 +136,9 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     }
 
     public IReadOnlyList<AccountState> States { get; private set; } = [];
+
+    /// The account the bar shows; changes whenever the selection in settings changes.
+    public Guid? MenuBarAccountId => settings.MenuBarAccountId;
     public AppSettings Settings => settings;
     public bool IsPreview => preview;
 
@@ -217,6 +220,7 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
         settings = next;
         RebuildStates();
         Schedule();
+        Raise(nameof(MenuBarAccountId));
         Raise(nameof(MenuBarState));
         AccountsChanged?.Invoke(this, EventArgs.Empty);
         RefreshAll();
@@ -247,6 +251,7 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
             return state;
         }).ToList();
         Raise(nameof(States));
+        Raise(nameof(MenuBarAccountId));
         Raise(nameof(MenuBarState));
     }
 

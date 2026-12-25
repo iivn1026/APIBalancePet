@@ -46,16 +46,20 @@ public sealed partial class SettingsWindow : Window
         UpdateButtons();
     }
 
-    private List<DraftRow> Rows() => draft.Accounts
-        .Select(a => new DraftRow(a, a.Id == draft.MenuBarAccountId, model.States.FirstOrDefault(s => s.Account.Id == a.Id)))
+    private List<SelectionItem> Rows() => draft.Accounts
+        .Select(a => new SelectionItem(a, new AccountRow(a, model.States.FirstOrDefault(s => s.Account.Id == a.Id),
+                                                         a.Id == draft.MenuBarAccountId)))
         .ToList();
 
     private void RefreshList()
     {
         var selected = selection;
         var rows = Rows();
+        loading = true;
+        AccountList.ItemsSource = null;
         AccountList.ItemsSource = rows;
         AccountList.SelectedItem = rows.FirstOrDefault(r => r.Account.Id == selected);
+        loading = false;
         RemoveButton.IsEnabled = selected is not null;
     }
 
@@ -129,10 +133,10 @@ public sealed partial class SettingsWindow : Window
 
     private void AccountList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (loading || AccountList.SelectedItem is not DraftRow row) return;
+        if (loading || AccountList.SelectedItem is not SelectionItem item) return;
         loading = true;
         PushEditor();
-        selection = row.Account.Id;
+        selection = item.Account.Id;
         LoadEditor();
         loading = false;
         RemoveButton.IsEnabled = true;
