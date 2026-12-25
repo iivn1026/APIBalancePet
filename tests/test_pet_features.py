@@ -80,6 +80,38 @@ class FeatureTests(unittest.TestCase):
             broken=Path(folder)/'broken.png';broken.write_text('invalid')
             with self.assertRaises(ValueError):m.read_avatar(broken)
 
+    def test_invalid_config_fields_fall_back(self):
+        with tempfile.TemporaryDirectory() as folder,patch.object(m,'CONFIG',Path(folder)/'settings.json'):
+            m.CONFIG.write_text(json.dumps(dict(url='https://example.com',interval='abc',threshold='bad',
+                topmost='false',pet_size='bad',usage_enabled=0,usage_period='year',encrypted_key=123)))
+            c=m.load_config()
+            self.assertEqual(c['url'],'https://example.com')
+            self.assertEqual(c['interval'],m.DEFAULT['interval'])
+            self.assertEqual(c['threshold'],m.DEFAULT['threshold'])
+            self.assertEqual(c['topmost'],m.DEFAULT['topmost'])
+            self.assertEqual(c['pet_size'],m.DEFAULT['pet_size'])
+            self.assertEqual(c['usage_enabled'],m.DEFAULT['usage_enabled'])
+            self.assertEqual(c['usage_period'],m.DEFAULT['usage_period'])
+            self.assertEqual(c['key'],'')
+            for value in ([],'bad',1,None):
+                m.CONFIG.write_text(json.dumps(value))
+                self.assertEqual(m.load_config(),m.DEFAULT)
+
+    def test_preview_settings_do_not_write_files(self):
+        app=m.Pet.__new__(m.Pet)
+        app.preview=True
+        cfg=dict(m.DEFAULT,key='test-only-secret')
+        with patch.object(m,'save_config') as save,patch.object(m,'store_avatar') as store:
+            app.persist_settings(cfg,object(),True)
+            save.assert_not_called()
+            store.assert_not_called()
+        app.preview=False
+        with patch.object(m,'save_config') as save,patch.object(m,'store_avatar',return_value='imported.png') as store:
+            app.persist_settings(cfg,'image',True)
+            store.assert_called_once_with('image')
+            save.assert_called_once_with(cfg)
+            self.assertEqual(cfg['image_path'],'imported.png')
+
     def test_old_config_migration(self):
         with tempfile.TemporaryDirectory() as folder,patch.object(m,'CONFIG',Path(folder)/'settings.json'):
             m.CONFIG.write_text(json.dumps(dict(url='https://example.com/proxy/v1/usage',encrypted_key='')))

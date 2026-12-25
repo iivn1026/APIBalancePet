@@ -59,21 +59,54 @@ def load_config():
     cfg = DEFAULT.copy()
     try:
         saved = json.loads(CONFIG.read_text('utf-8'))
-        cfg.update({k: saved[k] for k in DEFAULT if k != 'key' and k in saved})
-        if 'api_path' not in saved:
-            old_path = urlsplit(cfg['url']).path.rstrip('/')
-            if old_path.endswith('/usage'): cfg['api_path'] = old_path
-        if MACOS:
-            from keyring.backends.macOS import Keyring
-            from keyring.errors import KeyringError
-            try:
-                if saved.get('keychain_account'):
-                    cfg['key'] = Keyring().get_password('APIBalancePet', saved['keychain_account']) or ''
-            except KeyringError:
-                cfg['key'] = ''
-        else:
-            cfg['key'] = crypt(base64.b64decode(saved['encrypted_key']), True).decode() if saved.get('encrypted_key') else ''
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError):
+        return cfg
+    if not isinstance(saved, dict):
+        return cfg
+    for name in ('url', 'api_path', 'image_path'):
+        if isinstance(saved.get(name), str):
+            cfg[name] = saved[name]
+    for name in ('topmost', 'usage_enabled'):
+        if isinstance(saved.get(name), bool):
+            cfg[name] = saved[name]
+    interval = saved.get('interval')
+    if type(interval) is int and 60 <= interval <= 86400:
+        cfg['interval'] = interval
+    try:
+        if number(saved.get('threshold', DEFAULT['threshold'])) >= 0:
+            cfg['threshold'] = saved.get('threshold', DEFAULT['threshold'])
+    except (ValueError, TypeError):
+        pass
+    size = saved.get('pet_size')
+    if not isinstance(size, bool):
+        try:
+            size = float(size)
+            if math.isfinite(size):
+                cfg['pet_size'] = max(30, min(200, round(size)))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if saved.get('usage_period') in PERIODS.values():
+        cfg['usage_period'] = saved['usage_period']
+    if 'api_path' not in saved:
+        old_path = urlsplit(cfg['url']).path.rstrip('/')
+        if old_path.endswith('/usage'):
+            cfg['api_path'] = old_path
+    if MACOS:
+        from keyring.backends.macOS import Keyring
+        from keyring.errors import KeyringError
+        try:
+            account = saved.get('keychain_account')
+            if isinstance(account, str) and account:
+                cfg['key'] = Keyring().get_password('APIBalancePet', account) or ''
+        except (KeyringError, OSError, TypeError):
+            cfg['key'] = ''
+        return cfg
+    try:
+        encrypted = saved.get('encrypted_key', '')
+        if not isinstance(encrypted, str):
+            raise ValueError('加密 Key 格式无效。')
+        cfg['key'] = crypt(base64.b64decode(encrypted, validate=True), True).decode() if encrypted else ''
+    except (OSError, ValueError, TypeError, UnicodeError):
         cfg['key'] = ''
     return cfg
 
@@ -394,6 +427,13 @@ class Pet:
             except Exception: self.results.put((generation,None,'查询失败，请检查设置后重试。'))
         threading.Thread(target=worker,daemon=True).start()
 
+    def persist_settings(self, cfg, image=None, new_image=False):
+        if self.preview:
+            return
+        if new_image:
+            cfg['image_path'] = store_avatar(image)
+        save_config(cfg)
+
     def settings(self):
         self.bubble.hide()
         if self.dialog and self.dialog.winfo_exists(): self.dialog.lift(); return
@@ -486,9 +526,9 @@ class Pet:
                 if not 60<=cfg['interval']<=86400: raise ValueError('刷新间隔需为 60～86400 秒。')
                 if number(cfg['threshold'])<0: raise ValueError('阈值不能小于 0。')
                 cfg['pet_size'] = max(30,min(200,round(size.get())))
-                cfg['image_path'] = store_avatar(draft_image['value']) if chosen['new'] else chosen['path']
+                cfg['image_path'] = chosen['path']
                 cfg['usage_enabled'],cfg['usage_period'],cfg['topmost'] = usage.get(),PERIODS[period.get()],top.get()
-                save_config(cfg)
+                self.persist_settings(cfg,draft_image['value'],chosen['new'])
             except (ValueError,OSError) as e:
                 messagebox.showerror('无法保存',str(e),parent=d);return
             self.cfg = cfg
