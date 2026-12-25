@@ -130,9 +130,7 @@
             <Button Grid.Column="2" x:Name="SaveButton" Content="保存" Style="{StaticResource AccentButtonStyle}"
                     Click="Save_Click" />
         </Grid>
-    </Grid>
-
-    <Window.Resources>
+        <Grid.Resources>
         <!-- Rows behind the connection list: name plus the live status from the model. -->
         <DataTemplate x:Key="AccountListItemTemplate" x:DataType="local:SelectionItem">
             <Grid Margin="0,4,0,4">
@@ -156,5 +154,6 @@
             <TextBlock Text="{x:Bind Text}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                        TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
         </DataTemplate>
-    </Window.Resources>
+        </Grid.Resources>
+</Grid>
 </Window>
