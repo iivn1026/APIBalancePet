@@ -18,7 +18,7 @@
         <TextBlock x:Name="HeaderTitle" Text="连接设置" Margin="24,20,24,8"
                    Style="{StaticResource TitleTextBlockStyle}" />
 
-        <Pivot Grid.Row="1" x:Name="Tabs" Margin="16,0,16,0" SelectionChanged="Tabs_SelectionChanged">
+        <Pivot Grid.Row="1" x:Name="Tabs" Margin="16,0,16,0">
             <PivotItem x:Name="ConnectionsTab" Header="连接">
                 <Grid>
                     <Grid.ColumnDefinitions>
