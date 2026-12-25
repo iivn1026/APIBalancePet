@@ -481,9 +481,36 @@ public enum Keychain {
         var attributes = query(account: account)
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        if let access = signedAppAccess() {
+            attributes[kSecAttrAccess as String] = access
+        }
         guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else {
             throw BalanceError.invalidEndpoint("无法保存到 macOS 钥匙串，请检查钥匙串是否已解锁。")
         }
+    }
+
+    /// Lets the signed build at the app's install path read the item without a prompt. The
+    /// trust is pinned by the signing certificate, so rebuilding the app keeps working; only
+    /// running it from another path (for example `dist/`) asks once more.
+    private static func signedAppAccess() -> SecAccess? {
+        let path = Bundle.main.bundlePath
+        guard path.hasSuffix(".app") else { return nil }
+        var item: CFTypeRef?
+        let query: [String: Any] = [kSecClass as String: kSecClassCertificate,
+                                    kSecMatchLimit as String: kSecMatchLimitOne,
+                                    kSecMatchSubjectStartsWith as String: "APIBalancePet Local Signing",
+                                    kSecReturnRef as String: true]
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let certificate = item, CFGetTypeID(certificate) == SecCertificateGetTypeID() else { return nil }
+        var identity: SecIdentity?
+        guard SecIdentityCreateWithCertificate(nil, unsafeDowncast(certificate, to: SecCertificate.self), &identity) == errSecSuccess,
+              identity != nil else { return nil }
+        var app: SecTrustedApplication?
+        guard SecTrustedApplicationCreateFromPath(path, &app) == errSecSuccess, let app else { return nil }
+        var access: SecAccess?
+        guard SecAccessCreate("APIBalancePet API key" as CFString,
+                              [app, identity] as CFArray, &access) == errSecSuccess else { return nil }
+        return access
     }
 
     public static func delete(account: String) {

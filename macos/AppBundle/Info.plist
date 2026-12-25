@@ -8,6 +8,8 @@
 	<string>余额宠物</string>
 	<key>CFBundleExecutable</key>
 	<string>APIBalancePet</string>
+	<key>CFBundleIconFile</key>
+	<string>pet.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.iivn.apibalancepet</string>
 	<key>CFBundleInfoDictionaryVersion</key>

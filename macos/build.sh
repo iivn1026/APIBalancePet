@@ -16,10 +16,11 @@ swift build -c release
 cp ".build/release/$NAME" "$APP/Contents/MacOS/$NAME"
 
 cp AppBundle/Info.plist "$APP/Contents/Info.plist"
+cp AppBundle/pet.icns "$APP/Contents/Resources/pet.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 14.0" "$APP/Contents/Info.plist"
-codesign --force --deep --sign - "$APP"
+codesign --force --options runtime --deep --sign "$(sh signing-identity.sh)" "$APP"
 
 ZIP="$OUT/$NAME-$VERSION-macOS-$(uname -m).zip"
 rm -f "$ZIP"
