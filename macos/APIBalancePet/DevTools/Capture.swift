@@ -18,7 +18,7 @@ enum Capture {
             case "panel":
                 render(width: 360, path: path, dark: dark) { BalancePanel(model: model, inWindow: true) }
             case "settings":
-                render(width: 720, height: 540, path: path, dark: dark) { SettingsView(model: model, openSettingsTab: true) }
+                render(width: 820, height: 600, path: path, dark: dark) { SettingsView(model: model, openSettingsTab: true) }
             case "menubar":
                 render(width: 160, height: 26, path: path, dark: dark) { MenuBarLabel(model: model) }
             default:

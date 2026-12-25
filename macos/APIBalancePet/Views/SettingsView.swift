@@ -36,38 +36,64 @@ struct SettingsView: View {
     // MARK: Tabs
 
     private var connectionsTab: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 0) {
-                List(selection: $selection) {
-                    ForEach(draft.accounts) { account in
-                        AccountRow(account: account, isMenuBar: account.showsInMenuBar,
-                                   state: model.states[account.id])
-                            .tag(account.id)
-                    }
-                }
-                .listStyle(.sidebar)
-                .frame(width: 190)
-                HStack(spacing: 10) {
-                    Button { addAccount() } label: { Image(systemName: "plus") }
-                        .help("添加连接")
-                    Button(role: .destructive) { removeSelected() } label: { Image(systemName: "minus") }
-                        .disabled(selection == nil)
-                        .help("删除连接")
-                    Spacer()
-                }
-                .padding(.vertical, 6)
-            }
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        HSplitView {
+            connectionSidebar
+                .frame(minWidth: 220, idealWidth: 240, maxWidth: 320)
+            detail
+                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 
-            Group {
-                if let index = draft.accounts.firstIndex(where: { $0.id == selection }) {
-                    ScrollView { accountForm(index: index).padding(.vertical, 8) }
-                } else {
-                    ContentUnavailableView("尚未添加连接", systemImage: "wallet.pass",
-                                           description: Text("点击左下角 + 添加一个 HTTPS 地址与 API Key。"))
+    /// Sidebar list with fixed-width rows and add/remove controls beneath it.
+    private var connectionSidebar: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                ForEach(draft.accounts) { account in
+                    AccountRow(account: account, isMenuBar: account.showsInMenuBar,
+                               state: model.states[account.id])
+                        .tag(account.id)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .listStyle(.sidebar)
+            Divider()
+            HStack(spacing: 8) {
+                Button { addAccount() } label: {
+                    Image(systemName: "plus").frame(width: 24, height: 18)
+                }
+                .help("添加连接")
+                Button(role: .destructive) { removeSelected() } label: {
+                    Image(systemName: "minus").frame(width: 24, height: 18)
+                }
+                .disabled(selection == nil)
+                .help("删除连接")
+                Spacer()
+                if !draft.accounts.isEmpty {
+                    Text("\(draft.accounts.count) 个连接").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let index = draft.accounts.firstIndex(where: { $0.id == selection }) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(draft.accounts[index].name.isEmpty ? "未命名连接" : draft.accounts[index].name)
+                        .font(.title2.weight(.semibold))
+                    accountForm(index: index)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            ContentUnavailableView("尚未添加连接", systemImage: "wallet.pass",
+                                   description: Text("点击左下角的 + 添加一个 HTTPS 地址与 API Key。"))
         }
     }
 
@@ -99,13 +125,12 @@ struct SettingsView: View {
             Section("显示") {
                 Toggle("启用此连接", isOn: $draft.accounts[index].isEnabled)
                 Toggle("菜单栏显示此连接", isOn: menuBarBinding(index: index))
-                HStack {
-                    Text("低余额阈值")
-                    Spacer()
+                LabeledContent("低余额阈值") {
                     TextField("低余额阈值", value: Binding(
                         get: { draft.accounts[index].threshold },
                         set: { draft.accounts[index].threshold = max(0, $0) }
                     ), format: .number)
+                    .labelsHidden()
                     .multilineTextAlignment(.trailing)
                     .frame(width: 100)
                 }
