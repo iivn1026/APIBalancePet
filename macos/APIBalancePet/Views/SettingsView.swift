@@ -59,11 +59,11 @@ struct SettingsView: View {
             Divider()
             HStack(spacing: 8) {
                 Button { addAccount() } label: {
-                    Image(systemName: "plus").frame(width: 24, height: 18)
+                    Image(systemName: "plus")
                 }
                 .help("添加连接")
                 Button(role: .destructive) { removeSelected() } label: {
-                    Image(systemName: "minus").frame(width: 24, height: 18)
+                    Image(systemName: "minus")
                 }
                 .disabled(selection == nil)
                 .help("删除连接")
@@ -72,7 +72,7 @@ struct SettingsView: View {
                     Text("\(draft.accounts.count) 个连接").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
@@ -215,7 +215,7 @@ struct SettingsView: View {
     private func load() {
         draft = model.draft
         if selection == nil {
-            selection = openSettingsTab ? nil : draft.accounts.first?.id
+            if selection == nil { selection = draft.accounts.first?.id }
         }
         errors = []
     }
