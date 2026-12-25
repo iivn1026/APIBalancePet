@@ -10,6 +10,10 @@
   - 右键：立即刷新 / 设置… / 退出；设置窗口含 请求地址、接口路径、API Key、刷新间隔、低余额阈值。
   - 自动监听 `settings.json` 变化并重载；`--preview`、`--preview --smoke-test`。
 - `build.py` 支持 `--app pet|tray|all`。
+- `macos-menu-bar` 已合并进 `main`（2026-12-25）：macOS 菜单栏版（`mac_pet.py`、`mac_accounts.py`、`mac_status.py`、`platform_support.py`）与 Windows 余额条并存，基线记为 v2.0.0。
+  - `balance_pet.py` 的 `load_config()` 采用 Windows 侧的严格校验，并按平台分支读取密钥：macOS 读 `keychain_account`，Windows 读 DPAPI `encrypted_key`。
+  - `build.py` 双平台：Windows 默认构建桌宠和余额条（`--app` 可选），macOS 构建菜单栏版 `.app`/ZIP（`--dmg` 另出 DMG），版本号统一为 `VERSION = '2.0.0'`。
+  - Windows 侧 bundle/master 无新提交，暂不需要重建。
 - 新增 `tests/test_tray_bar.py`（4 个用例）；macOS 上 19/20 通过，唯一失败为本机不适用的 Windows DPAPI 用例。
 - README 已补充余额条、`bar.json`、打包与测试说明。
 - GitHub Release 已整理为两个：
@@ -63,7 +67,7 @@
    gh release upload v2.0.0 dist\APIBalanceTray.exe dist\SHA256SUMS.txt --clobber
    ```
 
-   （`v2.0.0` 的 tag 在 `macos-menu-bar` 分支；若想让它包含余额条源码，可后续把 `main` 合并或另打 tag，再更新 Release。）
+   （2026-12-25 起 `v2.0.0` 同时覆盖 macOS 菜单栏版与 Windows 余额条；`main` 已包含全部源码。）
 
 ## 未验证 / 已知边界
 
@@ -71,4 +75,4 @@
 - 气泡复用 `ThoughtBubble`，其定位按 `pet.width/height` 与 `root.winfo_x/y` 计算，已保持与余额条窗口尺寸一致。
 - 桌宠与余额条可同时运行，共享 `settings.json`（后保存者覆盖）；两者同时在线会各自按间隔查询接口。
 - 桌宠进程不会热重载 `settings.json`（原有行为）；余额条约每秒检测一次文件变化并重载。
-- `build.py` 在非 Windows 上直接退出，需在 Windows 打包。
+- `build.py` 在非 Windows/macOS 上直接退出；Windows EXE 需在 Windows 打包，macOS 应用需在 macOS 打包。
