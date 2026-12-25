@@ -1,0 +1,272 @@
+import APIBalancePetCore
+import SwiftUI
+
+/// Connection editor in two tabs: the selected connection, and refresh settings.
+///
+/// Edits stay in a draft; Save validates the whole draft before writing and shows every problem.
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    /// When true, no account starts selected so the refresh settings are visible first.
+    var openSettingsTab = false
+
+    @State private var draft = SettingsDraft()
+    @State private var selection: UUID?
+    @State private var tab: Tab = .connections
+    @State private var keyVisible = false
+    @State private var errors: [String] = []
+    @State private var savedNotice = false
+
+    enum Tab: Hashable { case connections, refresh }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            connectionsTab.tabItem { Label("连接", systemImage: "point.3.connected.trianglepath.dotted") }
+                .tag(Tab.connections)
+            refreshTab.tabItem { Label("刷新", systemImage: "arrow.triangle.2.circlepath") }
+                .tag(Tab.refresh)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .frame(minWidth: 600, minHeight: 470)
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .onAppear(perform: load)
+        .accessibilityIdentifier("settings-root")
+    }
+
+    // MARK: Tabs
+
+    private var connectionsTab: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 0) {
+                List(selection: $selection) {
+                    ForEach(draft.accounts) { account in
+                        AccountRow(account: account, isMenuBar: account.showsInMenuBar,
+                                   state: model.states[account.id])
+                            .tag(account.id)
+                    }
+                }
+                .listStyle(.sidebar)
+                .frame(width: 190)
+                HStack(spacing: 10) {
+                    Button { addAccount() } label: { Image(systemName: "plus") }
+                        .help("添加连接")
+                    Button(role: .destructive) { removeSelected() } label: { Image(systemName: "minus") }
+                        .disabled(selection == nil)
+                        .help("删除连接")
+                    Spacer()
+                }
+                .padding(.vertical, 6)
+            }
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+
+            Group {
+                if let index = draft.accounts.firstIndex(where: { $0.id == selection }) {
+                    ScrollView { accountForm(index: index).padding(.vertical, 8) }
+                } else {
+                    ContentUnavailableView("尚未添加连接", systemImage: "wallet.pass",
+                                           description: Text("点击左下角 + 添加一个 HTTPS 地址与 API Key。"))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func accountForm(index: Int) -> some View {
+        Form {
+            Section("连接") {
+                TextField("名称", text: $draft.accounts[index].name, prompt: Text("例如：主力账号"))
+                TextField("请求地址", text: $draft.accounts[index].address, prompt: Text("https://example.com"))
+                    .autocorrectionDisabled()
+                TextField("接口路径", text: $draft.accounts[index].apiPath, prompt: Text("/v1/usage"))
+                    .autocorrectionDisabled()
+                Text("路径从站点根目录开始；地址中的路径会被替换，留空使用 /v1/usage。")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    if keyVisible {
+                        TextField("API Key", text: $draft.accounts[index].key)
+                    } else {
+                        SecureField("API Key", text: $draft.accounts[index].key)
+                    }
+                    Button { keyVisible.toggle() } label: {
+                        Image(systemName: keyVisible ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(keyVisible ? "隐藏 Key" : "显示 Key")
+                }
+                Text("Key 保存在登录钥匙串，不写入配置文件。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("显示") {
+                Toggle("启用此连接", isOn: $draft.accounts[index].isEnabled)
+                Toggle("菜单栏显示此连接", isOn: menuBarBinding(index: index))
+                HStack {
+                    Text("低余额阈值")
+                    Spacer()
+                    TextField("低余额阈值", value: Binding(
+                        get: { draft.accounts[index].threshold },
+                        set: { draft.accounts[index].threshold = max(0, $0) }
+                    ), format: .number)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 100)
+                }
+                Text("低于此值时金额显示为粉色，并标注“余额偏低”。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func menuBarBinding(index: Int) -> Binding<Bool> {
+        Binding {
+            draft.accounts[index].showsInMenuBar
+        } set: { value in
+            var account = draft.accounts[index]
+            account.showsInMenuBar = value
+            draft.accounts[index] = account
+        }
+    }
+
+    private var refreshTab: some View {
+        Form {
+            Section("刷新间隔") {
+                Stepper(value: $draft.intervalSeconds, in: 60...86_400, step: 60) {
+                    Text("每 \(draft.intervalSeconds) 秒刷新一次")
+                }
+                Text("可设置 60～86400 秒。所有启用的连接按此间隔刷新。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("模型用量") {
+                Toggle("显示模型用量", isOn: $draft.showsUsage)
+                if draft.showsUsage {
+                    Picker("统计范围", selection: $draft.usagePeriod) {
+                        ForEach(UsagePeriod.allCases) { period in
+                            Text(period.title).tag(period)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if let note = draft.usagePeriod.note {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(errors, id: \.self) { error in
+                Label(error, systemImage: "exclamationmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if savedNotice {
+                    Label("已保存", systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+                Spacer()
+                Button("恢复") { load() }
+                    .disabled(!changed)
+                Button("保存", action: save)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut("s")
+                    .disabled(!changed)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private var changed: Bool { draft != model.draft }
+
+    // MARK: Actions
+
+    private func load() {
+        draft = model.draft
+        if selection == nil {
+            selection = openSettingsTab ? nil : draft.accounts.first?.id
+        }
+        errors = []
+    }
+
+    private func addAccount() {
+        var account = AccountDraft()
+        account.name = "连接 \(draft.accounts.count + 1)"
+        account.showsInMenuBar = !draft.accounts.contains(where: \.showsInMenuBar)
+        draft.accounts.append(account)
+        selection = account.id
+        tab = .connections
+    }
+
+    private func removeSelected() {
+        guard let selection, let index = draft.accounts.firstIndex(where: { $0.id == selection }) else { return }
+        draft.accounts.remove(at: index)
+        if !draft.accounts.contains(where: \.showsInMenuBar), !draft.accounts.isEmpty {
+            draft.accounts[0].showsInMenuBar = true
+        }
+        self.selection = draft.accounts.indices.contains(index) ? draft.accounts[index].id : draft.accounts.last?.id
+    }
+
+    private func save() {
+        do {
+            try model.save(draft)
+            errors = []
+            savedNotice = true
+            draft = model.draft
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { savedNotice = false }
+        } catch {
+            errors = (error as? ValidationError)?.messages ?? [error.localizedDescription]
+        }
+    }
+}
+
+/// A row in the connection list: name, current balance (or address), and menu bar marker.
+private struct AccountRow: View {
+    let account: AccountDraft
+    let isMenuBar: Bool
+    let state: AccountState?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(account.name.isEmpty ? "未命名连接" : account.name)
+                        .lineLimit(1)
+                    if !account.isEnabled {
+                        Image(systemName: "pause.circle").font(.caption).foregroundStyle(.tertiary)
+                            .accessibilityLabel("已停用")
+                    }
+                }
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(state?.error == nil ? Color.secondary : Color.orange)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if isMenuBar {
+                Image(systemName: "menubar.rectangle").foregroundStyle(.secondary)
+                    .accessibilityLabel("菜单栏显示")
+            }
+        }
+    }
+
+    private var summary: String {
+        if let state, let snapshot = state.snapshot {
+            let amount = snapshot.unlimited ? "不限额" : AmountFormat.menuBar(snapshot.amount, unit: snapshot.unit)
+            return state.error == nil ? amount : "\(amount) · 刷新失败"
+        }
+        if let state, let error = state.error { return error }
+        return account.summary
+    }
+}
+
+enum SettingsWindow {
+    static let identifier = "settings"
+    static let panelIdentifier = "panel"
+}

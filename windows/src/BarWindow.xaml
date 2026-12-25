@@ -1,0 +1,47 @@
+<Window
+    x:Class="ApiBalancePet.BarWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ApiBalancePet">
+
+    <Grid x:Name="Root" Padding="0">
+        <Grid.Resources>
+            <Style x:Key="DetailsPresenterStyle" TargetType="FlyoutPresenter">
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="MaxWidth" Value="Infinity" />
+                <Setter Property="MinWidth" Value="0" />
+            </Style>
+        </Grid.Resources>
+
+        <!-- The bar itself: a rounded, translucent pill. -->
+        <Border x:Name="Pill"
+                CornerRadius="18"
+                BorderThickness="1"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                Padding="14,7,16,7"
+                Tapped="Pill_Tapped"
+                RightTapped="Pill_RightTapped"
+                PointerPressed="Pill_PointerPressed"
+                PointerMoved="Pill_PointerMoved"
+                PointerReleased="Pill_PointerReleased">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE8C7;" FontSize="16"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="AmountText" Text="—"
+                           FontFamily="Consolas" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <TextBlock x:Name="UnitText" Text=""
+                           FontSize="13" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ProgressRing x:Name="Busy" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
+                <FontIcon x:Name="WarningGlyph" Glyph="&#xE7BA;" FontSize="12" Visibility="Collapsed"
+                          Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- The detail panel, shown in a flyout created in code. -->
+        <local:BalancePanel x:Name="Details" Visibility="Collapsed" />
+    </Grid>
+</Window>

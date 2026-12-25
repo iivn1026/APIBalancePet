@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Core logic is compiled in directly so tests do not load the WinUI runtime. -->
+    <Compile Include="..\src\Balance.cs" Link="Shared\Balance.cs" />
+    <Compile Include="..\src\BalanceService.cs" Link="Shared\BalanceService.cs" />
+    <Compile Include="..\src\Credentials.cs" Link="Shared\Credentials.cs" />
+    <Compile Include="..\src\Settings.cs" Link="Shared\Settings.cs" />
+  </ItemGroup>
+</Project>

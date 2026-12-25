@@ -1,0 +1,55 @@
+# Builds the Windows WinUI 3 app on a GitHub-hosted runner (macOS and the local VM lack
+# a working Windows SDK / enough disk space).
+name: windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore tests/ApiBalancePet.Tests.csproj
+
+      - name: Unit tests (core logic)
+        run: dotnet test tests/ApiBalancePet.Tests.csproj -c Release --no-restore --logger "console;verbosity=normal"
+
+      - name: Publish WinUI app
+        run: >
+          dotnet publish src/APIBalancePet.Windows.csproj -c Release -r win-x64
+          --self-contained true -p:Platform=x64 -p:PublishSingleFile=false
+          -o out
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/* -DestinationPath APIBalancePet-4.0.0-win-x64.zip
+          Get-FileHash APIBalancePet-4.0.0-win-x64.zip -Algorithm SHA256 |
+            ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
+            Set-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APIBalancePet-windows
+          path: |
+            windows/APIBalancePet-4.0.0-win-x64.zip
+            windows/SHA256SUMS.txt

@@ -1,65 +1,36 @@
 # APIBalancePet
 
-一个轻量的 Windows / macOS API 余额桌宠。v1.0.0 为 Windows 端桌宠；v2.0.0 起提供状态栏设计：macOS 为菜单栏版，Windows 为任务栏余额条。平时只显示透明角色或常驻胶囊，点击后弹出云朵形思考气泡，查看余额和模型用量。
+一个轻量的 API 余额状态栏工具，原生实现：macOS 用 SwiftUI 菜单栏应用，Windows 用 WinUI 3 任务栏余额条。
+
+- v1.0.0：Windows 端桌宠（Python 实现，与 v4.0 的原 Python / Qt 实现一并保留在 tag `v3.0.0` 中）。
+- v4.0：两端均为状态栏设计，使用各平台原生框架重写，原 Python / Qt 实现归档在 tag `v3.0.0`。
 
 ## 功能
 
-- **云朵余额气泡**：展示钱包余额、Key 剩余额度或订阅额度；靠近屏幕边缘时调整位置。
-- **模型用量**：显示当前 Key 的模型名称、Token 数和实际花费，多个模型可翻页。
-- **自定义外观**：导入 PNG、JPG、WebP，保留透明背景，支持 30%～200% 实时缩放。
-- **自定义连接**：请求地址与余额接口路径分开设置，路径默认 `/v1/usage`。
-- **自动刷新**：默认每 300 秒刷新，可设置 60～86400 秒；低余额时改变金额颜色。
-- **本机配置**：API Key 在 Windows 使用 DPAPI、在 macOS 菜单栏版使用本机配置文件保存（旧桌宠版使用钥匙串），角色图片仅复制到本机。
+- **余额卡片**：钱包余额、Key 剩余额度或订阅额度，多个连接分别显示，不混合不同货币。
+- **菜单栏 / 余额条**：macOS 菜单栏图标旁显示当前余额；Windows 托盘上方常驻胶囊，低于阈值时变粉。
+- **模型用量**：每个连接的模型名称、Token 数与实际花费；用量缺失时显示“未提供”。
+- **自动刷新**：默认 300 秒，可设置 60～86400 秒；刷新失败时保留上次结果并标注。
+- **多连接**：独立名称、地址、接口路径、Key、阈值，可单独停用。
+- **本机保存**：macOS 使用登录钥匙串，Windows 使用 DPAPI；配置文件从不包含明文 Key。
 
-程序不预设服务商地址，也不包含 API Key、账号或个人配置。首次启动可先体验桌宠，再通过右键设置连接信息。
+## 使用
 
-## 直接运行
+### macOS（要求 macOS 14 及以上）
 
-环境：Windows 10 / 11，64 位。打包版不需要安装 Python。
+1. 启动后菜单栏出现钱包图标，图标旁显示所选连接的余额（例如 `24.84 USD`）。
+2. 点击图标打开余额面板；点击“管理连接…”打开设置窗口，用 + 添加连接，填写 HTTPS 地址与 API Key，保存。
+3. 在连接的“显示”里勾选“菜单栏显示此连接”，菜单栏即显示该连接。
 
-下载：[最新 Windows 版本](https://github.com/iivn1026/APIBalancePet/releases/latest)。可以下载单独 EXE，也可以解压包含程序、README 和 MIT 许可证的便携包。
+菜单栏文本：金额保留两位小数，小于 0.01 的非零余额保留四位；刷新失败时在金额后加 `!`，尚未查询显示 `—`。
 
-1. 打开下载的 `APIBalancePet.exe`；本地源码交付文件夹中的程序位于 `dist/APIBalancePet.exe`。
-2. 右键角色，选择 **设置 → 接口连接**。
-3. 填写请求地址，例如 `https://example.com`，再填写自己的 API Key。
-4. 按站点文档填写余额接口路径；留空时使用 `/v1/usage`。
-5. 保存，左键点击角色查看结果。
+### Windows（要求 Windows 11，64 位）
 
-地址中的路径部分不会与接口路径叠加：`https://example.com` 加 `/api/balance`，最终请求 `https://example.com/api/balance`。
+1. 解压后运行 `APIBalancePet.exe`，屏幕右下角出现余额条。
+2. 左键单击展开余额面板；右键选择“设置…”添加连接；拖动可移动位置（重新启动后保持）。
+3. 设置里勾选“任务栏余额条显示此连接”，余额条即显示该连接。
 
-### 操作
-
-| 操作 | 效果 |
-| --- | --- |
-| 左键单击角色 | 打开或收起云朵气泡，并在已配置连接时刷新 |
-| 按住左键拖动 | 移动角色，收起气泡 |
-| 右键角色 | 刷新余额、设置、退出 |
-| 点击气泡外部、点击 × 或按 Esc | 收起气泡 |
-| 气泡内箭头或鼠标滚轮 | 翻阅模型用量 |
-
-### 图片与大小
-
-设置中的 **图片与大小** 标签页支持导入、恢复默认图片和实时缩放。点击保存保留修改，点击取消或关闭设置窗口恢复原样。外观可独立保存，不必先填写 API Key。
-
-导入图片会在本机保存独立副本，因此移动原图不会影响桌宠。透明 PNG / WebP 保留透明背景；普通 JPG 保留原背景，不会自动抠图。动图仅显示第一帧。Windows 色键透明采用二值边缘，半透明部分不会完整保留。
-
-## 任务栏余额条（Windows 常驻）
-
-`tray_bar.py` 是独立的 Windows 常驻小工具，和桌宠共用 `settings.json` 里的连接配置与查询逻辑，只为一抬眼就能看到余额：
-
-```powershell
-.venv\Scripts\python.exe tray_bar.py
-```
-
-- 默认停在主屏工作区右下角（任务栏托盘区上方），常驻显示余额；低于阈值时胶囊与数字变为粉红，气泡内标注“余额偏低”。
-
-- 左键单击：展开或收起云朵气泡，查看余额标签、状态与模型用量；已配置 Key 时同时刷新。
-
-- 按住左键拖动：移动位置，松手后记住坐标；右键：立即刷新、设置、退出。
-
-- 设置窗口只保留请求地址、接口路径、API Key、刷新间隔与低余额阈值；在桌宠设置里修改连接信息后，余额条会自动重新加载并刷新。
-
-- 预览模式使用模拟数据且不读取配置：`tray_bar.py --preview`。
+预览模式使用模拟数据、不读取配置：`APIBalancePet.exe --preview`。
 
 ## 接口兼容性
 
@@ -119,136 +90,56 @@ Accept: application/json
 
 ## 本机数据与隐私
 
-独立版使用以下目录，与其他桌宠版本的配置分开：
+macOS：
 
 ```text
-%LOCALAPPDATA%\APIBalancePet\settings.json
-%LOCALAPPDATA%\APIBalancePet\bar.json
-%LOCALAPPDATA%\APIBalancePet\images\
+~/Library/Application Support/APIBalancePet/settings.json   # 连接信息（不含 Key）
+登录钥匙串 · 服务 APIBalancePet · 账户为连接 ID                 # API Key
 ```
 
-- 默认请求地址、API Key、自定义图片路径均为空，不读取旧版 `BalancePet` 的配置。
-- Key 用 Windows DPAPI 加密，其他设置为普通 JSON；`bar.json` 只保存余额条窗口坐标；图片副本留在本机。
-- 不上传图片，不调用聊天或生图模型，不添加开机启动，不发送遥测。
-- 开启余额查询时，仅向用户配置的地址发送 Key。请自行确认填写的站点地址。
-- DPAPI 保护静态文件，无法阻止已经控制当前 Windows 用户的程序读取。
-- 删除 `settings.json` 可重置配置；删除 `bar.json` 可重置余额条位置；删除 `images` 目录可清理导入图片。程序关闭后可直接删除本文件夹。
-
-仓库应只包含源码、默认素材、文档与测试，不应提交本机配置、Key 或导入图片。
-
-## 源码运行
-
-建议在 Windows 使用 Python 3.11 或更高版本；随附程序使用 Python 3.14 构建。
-
-```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe balance_pet.py
-```
-
-预览模式使用明确标注的模拟数据，不读取本机配置，也不发起余额请求：
-
-```powershell
-.venv\Scripts\python.exe balance_pet.py --preview
-```
-
-## 自行打包
-
-在 Windows 中进入项目目录运行：
-
-```powershell
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe build.py              # 桌宠：dist\APIBalancePet.exe
-.venv\Scripts\python.exe build.py --app tray   # 余额条：dist\APIBalanceTray.exe
-.venv\Scripts\python.exe build.py --app all    # 两个都构建
-```
-
-生成文件：
+Windows：
 
 ```text
-dist/APIBalancePet.exe       # 或 --app tray 时的 dist/APIBalanceTray.exe
-dist/SHA256SUMS.txt
+%LOCALAPPDATA%\APIBalancePet\settings.json   # 连接信息（Key 为 DPAPI 密文）与余额条位置
 ```
 
-`build.py` 不包含固定的开发者路径。默认素材打包进 EXE，可单独复制 EXE 使用。SHA-256 清单可以用于核对文件是否变化；程序未做代码签名。
+- 不上传图片或配置，不添加开机启动，不发送遥测。
+- 查询时仅向用户配置的地址发送 Key；请自行确认填写的站点地址。
+- macOS 首次启动会尝试从旧 Python 菜单栏版读取钥匙串中的 Key；Windows 旧版的 DPAPI 密钥不会自动迁移。
+- 删除 `settings.json` 可重置配置（macOS 再在钥匙串中删除 `APIBalancePet` 条目）。
 
-`dist/` 已在 `.gitignore` 中忽略。发布时可把 EXE 和校验文件附在 GitHub Release 中，源码仓库保持轻量。
+## 源码与构建
 
-## 测试
-
-```powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -v
-.venv\Scripts\python.exe balance_pet.py --preview --smoke-test
-.venv\Scripts\python.exe tray_bar.py --preview --smoke-test
-```
-
-测试使用保留示例域名和模拟响应，覆盖余额解析、实际费用字段、日期范围、路径校验、图片导入、余额条位置与胶囊绘制及 Windows 加密读写，不需要真实 API Key。加密测试与图形冒烟测试需要 Windows；图形冒烟测试启动后自动退出。
-
-## 文件结构
+仓库结构：
 
 ```text
-APIBalancePet/
-├── balance_pet.py          # 桌宠：查询、配置、设置页、桌宠逻辑
-├── tray_bar.py             # 任务栏余额条：常驻胶囊、设置、详情气泡
-├── thought_bubble.py       # 云朵气泡与用量翻页
-├── avatar.png             # 默认透明角色图
-├── pet.ico                # 默认程序图标
-├── build.py               # Windows 打包脚本
-├── requirements.txt
-├── requirements-build.txt
-├── tests/                 # 不使用真实账号的测试
-├── dist/                  # 本地打包程序和 SHA-256
-└── README.md
+macos/    SwiftUI 菜单栏应用（Swift Package）
+windows/  WinUI 3 应用（C# / XAML）与核心单元测试
+tools/    本机 VirtualBox 虚拟机辅助脚本
+```
+
+### macOS
+
+```sh
+cd macos
+swift test                              # 核心逻辑测试
+swift build -c release
+./build.sh --dmg                        # dist/：.app、ZIP、DMG、SHA256SUMS.txt
+.build/release/APIBalancePet --smoke-test
+```
+
+`--capture panel|settings|menubar <path>` 可把界面离屏渲染成 PNG，用于检查布局。
+
+### Windows
+
+WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-4.0.0-win-x64.zip` 与校验文件；本地 Windows 环境：
+
+```powershell
+cd windows
+dotnet test tests/ApiBalancePet.Tests.csproj
+dotnet publish src/APIBalancePet.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o out
 ```
 
 ## 许可证
 
 项目源码采用 [MIT License](LICENSE)，允许使用、修改和分发，需保留版权声明与许可文本。
-
-默认角色图片作为展示素材保留，不声明该角色为本项目原创；MIT 许可不授予第三方角色图片及其衍生图标的权利。
-
-## macOS 2.0 菜单栏版
-
-Mac 版现在常驻屏幕右上角菜单栏，使用单色钱包图标，不显示 Dock 图标或桌面角色。点击图标打开余额面板；点击“管理连接…”打开独立设置窗口。右键图标可刷新全部连接、打开设置、重新读取配置或退出。关闭余额面板和设置不会退出应用。
-
-### 多连接与余额
-
-- 可添加多组连接，每组分别填写名称、HTTPS API 地址、余额接口路径、API Key、低余额阈值，支持独立停用和删除。
-- 全部余额分别显示，避免混合不同货币或服务商额度；可单独刷新或全部刷新。
-- 模型用量可展开查看；刷新间隔和用量时间范围在设置中统一管理。
-- 失败时明确显示错误；保留上次成功结果时同时注明旧结果时间。
-- 余额接口仍需符合本文的兼容响应结构；新增地址不会自动适配不同服务商的认证和响应格式。
-
-### 界面与本机配置
-
-使用系统字体、原生输入控件与按钮，余额面板采用圆角分组布局，支持系统浅色与深色外观。设置提供左侧连接列表和右侧连接编辑，修改只有点击“保存”后才生效。
-
-配置在 `~/Library/Application Support/APIBalancePet/settings.json`，保存为版本 3 的多连接格式。API Key 明文保存在此本地文件中，文件权限为 `0600`，仅当前用户可读写。请勿上传或分享此配置文件。首次运行自动读取旧版单连接或多连接的钥匙串密钥并保存到本地；迁移失败会保留旧引用并提示重新填写，不会覆盖成空白密钥。已迁移的连接不再读写钥匙串。保存采用私有临时文件及原子替换，保存失败保留原有配置。
-
-删除连接或清空密钥后保存，会移除本地配置中的对应密钥。旧钥匙串条目保留以便回退，不会再写入新密钥。不上传图片、不添加开机启动、不发送遥测。
-
-### 构建与验证
-
-要求 macOS 14 或更新版本；目前本机验证架构为 Intel x86_64。Apple 芯片原生版本需在 arm64 Python 环境中构建验证。
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-build.txt
-.venv/bin/python mac_pet.py --preview --smoke-test
-.venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python tests/macos_gui_smoke.py
-.venv/bin/python build.py --dmg --dist-dir dist/menubar --work-dir build/menubar
-```
-
-输出 `.app`、ZIP、`APIBalancePet-v2.0.0-macOS-x86_64.dmg` 与 SHA-256 校验文件。DMG 包含应用、Applications 快捷入口和安装说明。打开 DMG 后将应用拖入“应用程序”，先退出旧版再启动新版，无需另装 Python。
-
-应用仅有本地 ad-hoc 签名，未做 Apple Developer ID 签名或公证。跨机器下载后若系统拦截，请确认来源后通过“系统设置 → 隐私与安全性”打开。
-
-预览和图形测试使用模拟连接，不读取真实配置、不请求真实接口。自动测试覆盖多连接密钥隔离、旧版迁移、保存失败回滚、失效密钥引用保留，以及设置新增、切换、删除、保存、取消和过期查询结果隔离。
-
-### 2.0 可读性与菜单栏余额
-
-- 钱包图标旁显示当前账户余额和币种，由 macOS 原生状态栏控件渲染，使用系统等宽数字字体；在面板的“菜单栏显示”中选择账户。
-- 多连接分别查询，不将不同币种或不同额度类型相加。未查询显示 `—`，查询失败时在旧余额旁显示 `!`，详情和上次更新时间在面板中查看。
-- 正文和辅助文字至少 14 pt，标题和金额单独放大；输入框、按钮、连接列表均适配。深色和浅色模式使用高对比度配色，余额面板使用实色背景。
-- 已选择账户写入配置，不会为切换显示账户而访问钥匙串。小于 0.01 的非零余额保留四位小数，其他余额在菜单栏显示两位小数，面板保留接口解析后的完整显示精度。
