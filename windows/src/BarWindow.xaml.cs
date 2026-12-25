@@ -21,6 +21,13 @@ public sealed partial class BarWindow : Window
     private const int ScMinimize = 0xF020;
     private const int GwlStyle = -16;
     private const long WsPopup = unchecked((long)0x80000000);
+    private const long WsCaption = 0x00C00000;
+    private const long WsThickFrame = 0x00040000;
+    private const long WsMinimizeBox = 0x00020000;
+    private const long WsMaximizeBox = 0x00010000;
+    private const long WsSysMenu = 0x00080000;
+    private const int GwlExStyle = -20;
+    private const long WsExToolWindow = 0x00000080;
 
     private readonly AppModel model;
     private readonly Action openSettings;
@@ -69,17 +76,23 @@ public sealed partial class BarWindow : Window
         };
         UpdatePill();
         RestorePosition();
+        Activated += (_, _) => dispatcher.TryEnqueue(FitSize);
     }
 
     private static DispatcherQueue dispatcher => DispatcherQueue.GetForCurrentThread();
 
     private void ConfigureNativeWindow()
     {
-        // Tool window: no taskbar entry or Alt+Tab, never activates on click.
+        // Tool window (popup + tool window): no taskbar entry, no Alt+Tab. Border and caption
+        // stay: dropping WS_POPUP alone leaves a normal resizable frame with title bar buttons.
         var style = GetWindowLongPtr(hwnd, GwlStyle).ToInt64();
+        var exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        style &= ~(WsCaption | WsThickFrame | WsMinimizeBox | WsMaximizeBox | WsSysMenu);
         SetWindowLongPtr(hwnd, GwlStyle, (nint)(style | WsPopup));
+        SetWindowLongPtr(hwnd, GwlExStyle, (nint)(exStyle | WsExToolWindow));
         SetWindowPos(hwnd, Topmost, 0, 0, 0, 0,
-            0x0001 | 0x0002 | 0x0040 /* NOSIZE | NOMOVE | SHOWWINDOW */);
+            0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0040 | 0x0080
+            /* NOSIZE | NOMOVE | NOZORDER | FRAMECHANGED | SHOWWINDOW | NOACTIVATE */);
     }
 
     // MARK: Content
@@ -110,13 +123,16 @@ public sealed partial class BarWindow : Window
         FitSize();
     }
 
+    /// Shrinks the window to the pill. Until the window has been shown once the layout still
+    /// reports the default window size, so the caller retries after the first activation.
     private void FitSize()
     {
         Pill.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var width = (int)Math.Ceiling(Math.Max(96, Pill.DesiredSize.Width));
         var height = (int)Math.Ceiling(Math.Max(30, Pill.DesiredSize.Height));
-        var position = Position();
-        MoveWindow(hwnd, position.X, position.Y, width, height, true);
+        GetWindowRect(hwnd, out var rect);
+        if (rect.Right - rect.Left == width && rect.Bottom - rect.Top == height) return;
+        MoveWindow(hwnd, rect.Left, rect.Top, width, height, true);
     }
 
     // MARK: Position
