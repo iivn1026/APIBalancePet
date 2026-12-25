@@ -19,7 +19,7 @@ public sealed record AccountRow(Account Account, AccountState? State, bool IsMen
     public Visibility MenuBarBadge => IsMenuBar ? Visibility.Visible : Visibility.Collapsed;
     public Visibility LoadingBadge => State?.LoadingBadge ?? Visibility.Collapsed;
     public IReadOnlyList<ModelRow> Models => State?.Models ?? [];
-    public Brush AmountBrush => Low ? new SolidColorBrush(Microsoft.UI.Colors.HotPink) : State?.AmountBrush ?? Brushes.White;
+    public Brush AmountBrush => Low ? new SolidColorBrush(Microsoft.UI.Colors.HotPink) : State?.AmountBrush ?? new SolidColorBrush(Microsoft.UI.Colors.White);
     private bool Low => State is { Low: true };
 }
 
