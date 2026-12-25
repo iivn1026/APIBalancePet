@@ -29,6 +29,7 @@ public sealed partial class BarWindow : Window
     private readonly SubclassProc subclass;
     private MenuFlyout menu = null!;
     private readonly Flyout detailsFlyout = null!;
+    private BalancePanelPage DetailsPage { get; set; } = null!;
     private int workingRight;
     private int workingBottom;
 
@@ -49,14 +50,13 @@ public sealed partial class BarWindow : Window
         workingRight = work.Right;
         workingBottom = work.Bottom;
 
-        Details.Configure(model, openSettings, showHeader: false);
+        DetailsPage = (BalancePanelPage)Root.Resources["DetailsPageResource"];
+        DetailsPage.Configure(model, openSettings, showHeader: false);
         detailsFlyout = new Flyout
         {
-            Content = Details,
+            Content = DetailsPage,
             Placement = FlyoutPlacementMode.Top,
-            FlyoutPresenterStyle = (Style)Root.Resources["DetailsPresenterStyle"],
         };
-        Details.DismissRequested += (_, _) => detailsFlyout.Hide();
 
         BuildMenu();
         model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);

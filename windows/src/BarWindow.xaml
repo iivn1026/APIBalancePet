@@ -4,16 +4,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:ApiBalancePet">
 
+
     <Grid x:Name="Root" Padding="0">
         <Grid.Resources>
-            <Style x:Key="DetailsPresenterStyle" TargetType="FlyoutPresenter">
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="CornerRadius" Value="12" />
-                <Setter Property="MaxWidth" Value="Infinity" />
-                <Setter Property="MinWidth" Value="0" />
-            </Style>
+            <!-- The page instance is handed to the flyout, so this element stays out of the bar's layout. -->
+            <local:BalancePanelPage x:Key="DetailsPageResource" />
         </Grid.Resources>
-
         <!-- The bar itself: a rounded, translucent pill. -->
         <Border x:Name="Pill"
                 CornerRadius="18"
@@ -42,6 +38,6 @@
         </Border>
 
         <!-- The detail panel, shown in a flyout created in code. -->
-        <local:BalancePanel x:Name="Details" Visibility="Collapsed" />
+        
     </Grid>
 </Window>
