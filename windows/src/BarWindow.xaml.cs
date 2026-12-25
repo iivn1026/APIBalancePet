@@ -27,7 +27,7 @@ public sealed partial class BarWindow : Window
     private readonly nint hwnd;
     private static readonly nint Topmost = -1;
     private readonly SubclassProc subclass;
-    private readonly MenuFlyout menu = null!;
+    private MenuFlyout menu = null!;
     private readonly Flyout detailsFlyout = null!;
     private int workingRight;
     private int workingBottom;

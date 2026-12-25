@@ -247,15 +247,3 @@ public sealed partial class SettingsWindow : Window
         UpdateButtons();
     }
 }
-
-public sealed record DraftRow(Account Account, bool IsMenuBar, AccountState? State)
-{
-    public string Name => string.IsNullOrWhiteSpace(Account.Name) ? "未命名连接" : Account.Name;
-    public string Summary => State?.Snapshot is { } snapshot
-        ? (State.HasError ? AmountText.MenuBar(snapshot.Amount, snapshot.Unit) + " · 刷新失败"
-            : snapshot.Unlimited ? "不限额" : AmountText.MenuBar(snapshot.Amount, snapshot.Unit))
-        : State?.Error ?? (string.IsNullOrWhiteSpace(Account.Address) ? "尚未配置地址" : Account.Address);
-    public Visibility MenuBarBadge => IsMenuBar ? Visibility.Visible : Visibility.Collapsed;
-}
-
-public sealed record ErrorItem(string Text);
