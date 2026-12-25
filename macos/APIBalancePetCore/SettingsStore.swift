@@ -25,7 +25,14 @@ public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
+        if let uuid = try? container.decode(UUID.self, forKey: .id) {
+            id = uuid
+        } else {
+            guard let legacy = try container.decodeIfPresent(String.self, forKey: .id),
+                  let uuid = UUID(legacyHex: legacy) else { throw DecodingError.dataCorruptedError(
+                      forKey: .id, in: container, debugDescription: "id") }
+            id = uuid
+        }
         name = try container.decode(String.self, forKey: .name)
         address = try container.decode(String.self, forKey: .address)
         apiPath = try container.decode(String.self, forKey: .apiPath)
@@ -53,6 +60,31 @@ public struct StoredSettings: Codable, Equatable {
     public var showsUsage = true
     public var usagePeriod: UsagePeriod = .day
     public var menuBarAccountID: UUID?
+
+    enum CodingKeys: String, CodingKey {
+        case version, accounts, intervalSeconds, showsUsage, usagePeriod, menuBarAccountID
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(accounts, forKey: .accounts)
+        try container.encode(intervalSeconds, forKey: .intervalSeconds)
+        try container.encode(showsUsage, forKey: .showsUsage)
+        try container.encode(usagePeriod.storageValue, forKey: .usagePeriod)
+        try container.encodeIfPresent(menuBarAccountID, forKey: .menuBarAccountID)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? container.decode(Int.self, forKey: .version)) ?? 4
+        accounts = (try? container.decode([StoredAccount].self, forKey: .accounts)) ?? []
+        intervalSeconds = (try? container.decode(Int.self, forKey: .intervalSeconds)) ?? 300
+        showsUsage = (try? container.decode(Bool.self, forKey: .showsUsage)) ?? true
+        let period = (try? container.decode(String.self, forKey: .usagePeriod)) ?? "24h"
+        usagePeriod = UsagePeriod(storageValue: period) ?? .day
+        menuBarAccountID = try? container.decodeIfPresent(UUID.self, forKey: .menuBarAccountID)
+    }
 
     public init() {}
 
@@ -89,6 +121,21 @@ public struct StoredSettings: Codable, Equatable {
     }
 }
 
+extension UUID {
+    /// Accepts the legacy 32-character hex identifier as well as the usual dashed form.
+    init?(legacyHex text: String) {
+        let hex = text.replacingOccurrences(of: "-", with: "")
+        guard hex.count == 32, let value = UInt64(hex.prefix(16), radix: 16),
+              let lower = UInt64(hex.suffix(16), radix: 16) else { return nil }
+        self = UUID(uuid: (UInt8(value >> 56), UInt8((value >> 48) & 0xFF), UInt8((value >> 40) & 0xFF),
+                           UInt8((value >> 32) & 0xFF), UInt8((value >> 24) & 0xFF), UInt8((value >> 16) & 0xFF),
+                           UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF), UInt8(lower >> 56),
+                           UInt8((lower >> 48) & 0xFF), UInt8((lower >> 40) & 0xFF), UInt8((lower >> 32) & 0xFF),
+                           UInt8((lower >> 24) & 0xFF), UInt8((lower >> 16) & 0xFF), UInt8((lower >> 8) & 0xFF),
+                           UInt8(lower & 0xFF)))
+    }
+}
+
 /// Stores credentials in the login keychain; settings (without keys) stay in Application Support.
 public final class SettingsStore: @unchecked Sendable {
     public static let service = "APIBalancePet"
@@ -106,10 +153,112 @@ public final class SettingsStore: @unchecked Sendable {
         url.resolvingSymlinksInPath().path
     }
 
+    /// Test hook: `APIBALANCEPET_SETTINGS_FILE` points the app at a different settings file.
+    public static func environmentFileURL(settingsFile: String? = ProcessInfo.processInfo.environment["APIBALANCEPET_SETTINGS_FILE"]) -> URL? {
+        if let settingsFile, !settingsFile.isEmpty { return URL(fileURLWithPath: settingsFile) }
+        return nil
+    }
+
     public static func defaultFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let folder = (base ?? FileManager.default.temporaryDirectory).appendingPathComponent("APIBalancePet", isDirectory: true)
         return folder.appendingPathComponent("settings.json")
+    }
+
+    /// Numbers written by the previous release may be JSON numbers or strings ("5").
+    struct LegacyDecimal: Decodable {
+        var value: Decimal
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let number = try? container.decode(Decimal.self) { value = number; return }
+            if let text = try? container.decode(String.self),
+               let parsed = Decimal(string: text.trimmingCharacters(in: .whitespaces), locale: Locale(identifier: "en_US_POSIX")) {
+                value = parsed; return
+            }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "threshold")
+        }
+    }
+
+    struct LegacySettings: Decodable {
+        struct Account: Decodable {
+            enum TopKeys: String, CodingKey { case usagePeriod = "usage_period" }
+            var id: String?
+            var name: String?
+            var url: String?
+            var apiPath: String?
+            var threshold: LegacyDecimal?
+            var enabled: Bool?
+            var key: String?
+
+            enum CodingKeys: String, CodingKey {
+                case id, name, url, key, threshold, enabled
+                case apiPath = "api_path"
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                id = try container.decodeIfPresent(String.self, forKey: .id)
+                name = try container.decodeIfPresent(String.self, forKey: .name)
+                url = try container.decodeIfPresent(String.self, forKey: .url)
+                key = try container.decodeIfPresent(String.self, forKey: .key)
+                threshold = try container.decodeIfPresent(LegacyDecimal.self, forKey: .threshold)
+                enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+                apiPath = try container.decodeIfPresent(String.self, forKey: .apiPath)
+                // Older single-connection files kept the usage settings inside the account-like root.
+                let top = try decoder.container(keyedBy: TopKeys.self)
+                _ = try top.decodeIfPresent(String.self, forKey: .usagePeriod)
+            }
+        }
+
+        var accounts: [Account] = []
+        var interval: Int?
+        var usageEnabled: Bool?
+        var usagePeriod: String?
+        var menuBarAccount: String?
+
+        enum CodingKeys: String, CodingKey {
+            case accounts, interval
+            case usageEnabled = "usage_enabled"
+            case usagePeriod = "usage_period"
+            case menuBarAccount = "menubar_account"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            accounts = try container.decodeIfPresent([Account].self, forKey: .accounts) ?? []
+            interval = try container.decodeIfPresent(Int.self, forKey: .interval)
+            usageEnabled = try container.decodeIfPresent(Bool.self, forKey: .usageEnabled)
+            usagePeriod = try container.decodeIfPresent(String.self, forKey: .usagePeriod)
+            menuBarAccount = try container.decodeIfPresent(String.self, forKey: .menuBarAccount)
+        }
+    }
+
+    /// Reads the v2/v3 file written by the previous Python menu bar release (snake_case keys,
+    /// hex account identifiers, plaintext keys stored in that local file).
+    private func loadLegacy(_ data: Data) -> StoredSettings? {
+        guard let legacy = try? JSONDecoder().decode(LegacySettings.self, from: data),
+              !legacy.accounts.isEmpty else { return nil }
+        var settings = StoredSettings()
+        settings.intervalSeconds = legacy.interval ?? 300
+        settings.showsUsage = legacy.usageEnabled ?? true
+        settings.usagePeriod = UsagePeriod(storageValue: legacy.usagePeriod ?? "24h") ?? .day
+        for row in legacy.accounts {
+            let name = row.name?.trimmingCharacters(in: .whitespaces) ?? ""
+            let address = row.url?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard !name.isEmpty, !address.isEmpty else { continue }
+            let id = row.id.flatMap(UUID.init(legacyHex:)) ?? UUID()
+            let account = StoredAccount(id: id, name: name, address: address, apiPath: row.apiPath ?? "/v1/usage",
+                                        threshold: row.threshold?.value ?? 5, isEnabled: row.enabled ?? true,
+                                        key: row.key ?? Keychain.read(account: row.id ?? id.uuidString) ?? "")
+            settings.accounts.append(account)
+        }
+        if let selected = legacy.menuBarAccount.flatMap(UUID.init(legacyHex:)),
+           settings.accounts.contains(where: { $0.id == selected }) {
+            settings.menuBarAccountID = selected
+        } else {
+            settings.menuBarAccountID = settings.accounts.first(where: { $0.isEnabled })?.id
+        }
+        return settings
     }
 
     // MARK: Loading
@@ -117,20 +266,42 @@ public final class SettingsStore: @unchecked Sendable {
     public func load() throws -> StoredSettings {
         guard let data = try? Data(contentsOf: fileURL) else { return StoredSettings() }
         let decoder = JSONDecoder()
-        guard let saved = try? decoder.decode(StoredSettings.self, from: data) else { return StoredSettings() }
-        var loaded = validate(saved)
-        for index in loaded.accounts.indices {
-            loaded.accounts[index].key = Keychain.read(account: loaded.accounts[index].id.uuidString) ?? ""
+        if let recognized = try? decoder.decode(StoredSettings.self, from: data),
+           recognized.version >= 4 || recognized.accounts.isEmpty == false {
+            return finish(recognized)
+        } else {
+            guard let legacy = loadLegacy(data) else {
+                return StoredSettings()
+            }
+            for index in legacy.accounts.indices where !legacy.accounts[index].key.isEmpty {
+                Keychain.write(legacy.accounts[index].key, account: legacy.accounts[index].id.uuidString)
+            }
+            // Keep the original file once, in case the user wants to go back to the previous release.
+            let backup = fileURL.appendingPathExtension("legacy.bak")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            try? persist(legacy)
+            return finish(legacy)
         }
-        loaded = migrateLegacyKey(loaded)
-        return loaded
+    }
+
+    /// Applies defaults/limits, attaches keychain keys and migrates the old single keychain entry.
+    private func finish(_ settings: StoredSettings) -> StoredSettings {
+        var loaded = validate(settings)
+        for index in loaded.accounts.indices {
+            if loaded.accounts[index].key.isEmpty {
+                loaded.accounts[index].key = Keychain.read(account: loaded.accounts[index].id.uuidString) ?? ""
+            }
+        }
+        return migrateLegacyKey(loaded)
     }
 
     private func validate(_ saved: StoredSettings) -> StoredSettings {
         var result = StoredSettings()
         result.intervalSeconds = (60...86_400).contains(saved.intervalSeconds) ? saved.intervalSeconds : 300
         result.showsUsage = saved.showsUsage
-        result.usagePeriod = UsagePeriod(rawValue: saved.usagePeriod.rawValue) ?? .day
+        result.usagePeriod = saved.usagePeriod
         result.accounts = saved.accounts.filter { !$0.name.isEmpty && !$0.address.isEmpty }
         if let id = saved.menuBarAccountID, result.accounts.contains(where: { $0.id == id }) {
             result.menuBarAccountID = id

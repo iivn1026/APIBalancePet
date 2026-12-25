@@ -5,7 +5,8 @@ import SwiftUI
 @main
 struct APIBalancePetApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel(preview: CommandLine.arguments.contains("--preview"))
+    @StateObject private var model = AppModel(settings: SettingsStore(fileURL: SettingsStore.environmentFileURL() ?? SettingsStore.defaultFileURL()),
+                                              preview: CommandLine.arguments.contains("--preview"))
     @Environment(\.openWindow) private var openWindow
     /// Automation: open the panel as a regular window instead of the menu bar popover.
     private let panelWindow = CommandLine.arguments.contains("--panel-window")
@@ -44,6 +45,7 @@ struct APIBalancePetApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        Probe.runIfRequested()
         Capture.runIfRequested()
         Automation.runIfRequested()
     }

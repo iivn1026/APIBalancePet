@@ -73,6 +73,24 @@ public enum UsagePeriod: String, CaseIterable, Identifiable, Codable {
 
     public var id: String { rawValue }
 
+    /// The on-disk token used by settings files ("24h", "7d", "30d").
+    public var storageValue: String {
+        switch self {
+        case .day: "24h"
+        case .week: "7d"
+        case .month: "30d"
+        }
+    }
+
+    public init?(storageValue: String) {
+        switch storageValue {
+        case "24h": self = .day
+        case "7d": self = .week
+        case "30d": self = .month
+        default: return nil
+        }
+    }
+
     public var title: String {
         switch self {
         case .day: "近 24 小时"
