@@ -303,8 +303,8 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Msg message);
     [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref Msg message);
     [DllImport("user32.dll")] private static extern nint DefWindowProcW(nint hwnd, uint message, nint wParam, nint lParam);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassW")] private static extern ushort RegisterClassW(ref WndClass wc);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW")]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassW", SetLastError = true)] private static extern ushort RegisterClassW(ref WndClass wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW", SetLastError = true)]
     private static extern nint CreateWindowEx(int exStyle, string className, string title, int style, int x, int y,
         int width, int height, nint parent, nint menu, nint instance, nint param);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] private static extern nint GetModuleHandle(string? name);
