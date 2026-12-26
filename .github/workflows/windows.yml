@@ -42,10 +42,7 @@ jobs:
       - name: Smoke run
         shell: pwsh
         run: |
-          $explorer = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
-          Write-Host "explorer session: $(if ($explorer) { $explorer.SessionId } else { 'none' }); current: $((Get-Process -Id $PID).SessionId); interactive: $([Environment]::UserInteractive)"
-
-          Write-Host "WebView2 runtime: $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv)"
+          $env:Path = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64;$env:Path"
           $log = Join-Path $env:LOCALAPPDATA 'APIBalancePet\crash.log'
           foreach ($mode in @('preview', 'normal')) {
             Remove-Item $log -ErrorAction SilentlyContinue
@@ -59,40 +56,14 @@ jobs:
             $process.Refresh()
             $alive = -not $process.HasExited
             "mode=$mode alive=$alive"
-            Add-Type @"
-            using System; using System.Runtime.InteropServices; using System.Text;
-            public static class WinList {
-              public delegate bool EnumProc(IntPtr h, IntPtr l);
-              [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
-              [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-              [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-              [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-              [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-              [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-              public static string[] List(uint pid) {
-                var rows = new System.Collections.Generic.List<string>();
-                EnumWindows((h, l) => {
-                  uint p; GetWindowThreadProcessId(h, out p);
-                  if (p == pid) { RECT r; GetWindowRect(h, out r); var n = new StringBuilder(128); GetClassName(h, n, 128);
-                    rows.Add(n + " visible=" + IsWindowVisible(h) + " " + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom); }
-                  return true; }, IntPtr.Zero);
-                return rows.ToArray();
-              }
-            }
-"@
-            [WinList]::List([uint32]$process.Id) | ForEach-Object { "window: $_" }
-            Add-Type -AssemblyName System.Drawing
-            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-            $graphics = [System.Drawing.Graphics]::FromImage($shot)
-            $graphics.CopyFromScreen(0, 0, 0, 0, $shot.Size)
-            $shot.Save("$PWD\smoke-$mode.png")
-            "screenshot: $PWD\smoke-$mode.png"
             if (Test-Path $log) { Get-Content $log }
             if (-not $alive) {
               "exit=$($process.ExitCode)"
               exit 1
             }
+            & "$PWD\tools\list-windows.ps1" -ProcessId $process.Id
+            & "$PWD\tools\screenshot.ps1" -Path "$PWD\smoke-$mode.png"
+            "screenshot: $PWD\smoke-$mode.png"
             Stop-Process -Id $process.Id -Force
             Start-Sleep -Seconds 2
           }
