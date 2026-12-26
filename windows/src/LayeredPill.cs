@@ -84,7 +84,7 @@ public sealed class LayeredPill
             style = 0x0001 | 0x0002,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(Proc),
             hInstance = instance,
-            lpszClassName = Marshal.StringToHGlobalUni("APIBalancePetPill"),
+            lpszClassName = "APIBalancePetPill",
             hCursor = LoadCursor(0, 32644 /* IDC_SIZEALL */),
         };
         var registered = RegisterClassW(ref wc);
@@ -287,12 +287,19 @@ public sealed class LayeredPill
     internal struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
     private struct Msg { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public Point pt; }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WndClass
     {
         public uint style;
-        public nint lpfnWndProc, cbClsExtra, cbWndExtra, hInstance, hIcon, hCursor, hbrBackground;
-        public nint lpszMenuName;
-        public nint lpszClassName;
+        public nint lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public string? lpszMenuName;
+        public string? lpszClassName;
     }
 
     private delegate nint WndProc(nint hwnd, uint message, nint wParam, nint lParam);
