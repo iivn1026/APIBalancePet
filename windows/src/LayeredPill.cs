@@ -207,6 +207,7 @@ public sealed class LayeredPill
 
     private void Paint(PillText current)
     {
+        var label = string.IsNullOrEmpty(current.Unit) ? current.Amount : $"{current.Amount} {current.Unit}";
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
         var surface = CreateCompatibleBitmap(screen, width, Height);
@@ -235,7 +236,7 @@ public sealed class LayeredPill
         else if (!paintedOnce)
         {
             paintedOnce = true;
-            App.Log($"pill: painted {width}x{Height}");
+            App.Log($"pill: painted {width}x{Height} label \"{label}\"");
         }
 
         SelectObject(memory, previous);
