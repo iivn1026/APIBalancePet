@@ -176,10 +176,37 @@ public sealed partial class BarWindow : Window
     {
         FitSize();
         GetWindowRect(hwnd, out var rect);
+        var width = rect.Right - rect.Left;
+        var height = rect.Bottom - rect.Top;
         var saved = model.Settings.Bar;
-        var x = saved is null ? workingRight - (rect.Right - rect.Left) - 16 : (int)saved.X;
-        var y = saved is null ? workingBottom - (rect.Bottom - rect.Top) - 8 : (int)saved.Y;
-        MoveWindow(hwnd, x, y, rect.Right - rect.Left, rect.Bottom - rect.Top, true);
+        int x, y;
+        if (saved is null)
+        {
+            x = workingRight - width - 16;
+            y = workingBottom - height - 8;
+        }
+        else
+        {
+            // The saved point may come from another monitor layout or resolution. Keep it only
+            // if it is on a screen; otherwise pull the bar back into the nearest work area.
+            x = (int)Math.Clamp(Math.Round(saved.X), -32000, 32000);
+            y = (int)Math.Clamp(Math.Round(saved.Y), -32000, 32000);
+            var work = WorkAreaNear(x, y);
+            x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - width));
+            y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - height));
+        }
+        MoveWindow(hwnd, x, y, width, height, true);
+        GetWindowRect(hwnd, out rect);
+        App.Log($"bar: placed at {rect.Left},{rect.Top} size {width}x{height}; saved={(saved is null ? "none" : $"{saved.X},{saved.Y}")}");
+    }
+
+    private static NativeRect WorkAreaNear(int x, int y)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var monitor = MonitorFromPoint(new NativePoint { X = x, Y = y }, 2 /* nearest */);
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info) && info.Work.Right > info.Work.Left && info.Work.Bottom > info.Work.Top)
+            return info.Work;
+        return PrimaryWorkArea();
     }
 
     // MARK: Interaction
