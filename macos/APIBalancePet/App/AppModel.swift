@@ -36,6 +36,8 @@ final class AppModel: ObservableObject {
         } else {
             load()
             startTimer()
+            // Fetch right away so the menu bar shows a balance without waiting for a click.
+            refreshAll()
         }
     }
 

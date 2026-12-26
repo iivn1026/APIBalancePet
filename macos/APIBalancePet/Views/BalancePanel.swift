@@ -12,6 +12,9 @@ struct BalancePanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var expanded: Set<UUID> = []
+    /// Measured height of the cards; the menu bar popover needs an explicit height or a
+    /// ScrollView collapses to zero there.
+    @State private var contentHeight: CGFloat = 0
     private static let statusItemExists = NSStatusBar.system.value(forKey: "_statusItems")
         .map { ($0 as? NSArray)?.count ?? 0 } ?? 0 > 0
 
@@ -20,7 +23,7 @@ struct BalancePanel: View {
             header
             Divider()
             ScrollView {
-                LazyVStack(spacing: 12) {
+                VStack(spacing: 12) {
                     if model.accounts.isEmpty {
                         EmptyStateView { openSettings() }
                             .padding(.top, 24)
@@ -39,8 +42,15 @@ struct BalancePanel: View {
                     }
                 }
                 .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: PanelContentHeightKey.self, value: proxy.size.height)
+                })
             }
-            .frame(maxHeight: 460)
+            .frame(height: visibleHeight)
+            .onPreferenceChange(PanelContentHeightKey.self) { height in
+                if abs(height - contentHeight) > 0.5 { contentHeight = height }
+            }
             Divider()
             footer
         }
@@ -50,6 +60,17 @@ struct BalancePanel: View {
             Automation.statusItemVisible = Self.statusItemExists
         }
         .accessibilityIdentifier("balance-panel")
+    }
+
+    /// Content height, capped so many cards scroll; an estimate keeps the first frame open
+    /// before the measurement arrives.
+    private var visibleHeight: CGFloat {
+        let measured = contentHeight > 0 ? contentHeight : estimatedHeight
+        return min(measured, 460)
+    }
+
+    private var estimatedHeight: CGFloat {
+        model.accounts.isEmpty ? 216 : CGFloat(model.accounts.count) * 184 + 24
     }
 
     private var header: some View {
@@ -263,4 +284,9 @@ struct EmptyStateView: View {
             Button("管理连接…", action: openSettings).buttonStyle(.borderedProminent)
         }
     }
+}
+
+private struct PanelContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
