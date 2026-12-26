@@ -56,6 +56,7 @@ public sealed partial class BarWindow : Window
         App.Log("bar: hwnd ok");
         ConfigureNativeWindow();
         App.Log("bar: native style ok");
+        SystemBackdrop = new DesktopAcrylicBackdrop();
         subclass = Subclass;
         SetWindowSubclass(hwnd, subclass, 1, 0);
         var work = PrimaryWorkArea();
