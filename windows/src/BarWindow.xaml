@@ -5,7 +5,8 @@
     xmlns:local="using:ApiBalancePet">
 
 
-    <Grid x:Name="Root" Padding="0">
+    <!-- Fully transparent root: only the rounded pill paints, the corners show the desktop. -->
+    <Grid x:Name="Root" Padding="0" Background="Transparent">
         <Grid.Resources>
             <!-- The page instance is handed to the flyout, so this element stays out of the bar's layout. -->
             <local:BalancePanelPage x:Key="DetailsPageResource" />
@@ -37,7 +38,5 @@
             </StackPanel>
         </Border>
 
-        <!-- The detail panel, shown in a flyout created in code. -->
-        
     </Grid>
 </Window>
