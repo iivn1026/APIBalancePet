@@ -39,10 +39,36 @@ jobs:
           --self-contained true -p:Platform=x64 -p:PublishSingleFile=false
           -o out
 
+      - name: Smoke run
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA 'APIBalancePet\crash.log'
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $process = Start-Process -FilePath "$PWD\out\APIBalancePet.exe" -ArgumentList '--preview' -PassThru
+          Start-Sleep -Seconds 12
+          $process.Refresh()
+          $alive = -not $process.HasExited
+          "alive=$alive"
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $alive) {
+            "exit=$($process.ExitCode)"
+            exit 1
+          }
+          Stop-Process -Id $process.Id -Force
+
       - name: Package
         shell: pwsh
         run: |
-          Compress-Archive -Path out/* -DestinationPath APIBalancePet-4.0.0-win-x64.zip
+          # One top-level folder; the Windows App SDK loader needs its native DLLs next to the exe.
+          $stage = 'package/APIBalancePet'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item out/* $stage -Recurse
+          Remove-Item "$stage/*.pdb" -Force -ErrorAction SilentlyContinue
+          # Keep only the interface languages the app ships (simplified Chinese and English).
+          Get-ChildItem $stage -Directory |
+            Where-Object { $_.Name -notin @('Microsoft.UI.Xaml', 'zh-CN', 'en-us') } |
+            Remove-Item -Recurse -Force
+          Compress-Archive -Path 'package/APIBalancePet' -DestinationPath APIBalancePet-4.0.0-win-x64.zip
           Get-FileHash APIBalancePet-4.0.0-win-x64.zip -Algorithm SHA256 |
             ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
             Set-Content SHA256SUMS.txt

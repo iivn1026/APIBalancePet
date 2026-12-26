@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WinRT.Interop;
 
 namespace ApiBalancePet;
@@ -76,7 +77,14 @@ public sealed partial class BarWindow : Window
         };
         UpdatePill();
         RestorePosition();
-        Activated += (_, _) => dispatcher.TryEnqueue(FitSize);
+        Activated += (_, _) => dispatcher.TryEnqueue(SafeFitSize);
+    }
+
+    /// Re-measuring is cosmetic; a failure here must never take the bar down.
+    private void SafeFitSize()
+    {
+        try { FitSize(); }
+        catch (Exception error) { App.Log("FitSize: " + error); }
     }
 
     private static DispatcherQueue dispatcher => DispatcherQueue.GetForCurrentThread();
@@ -111,9 +119,10 @@ public sealed partial class BarWindow : Window
             UnitText.Text = "";
         }
         var low = state?.Snapshot is { Unlimited: false } s && s.Amount < state.Account.Threshold;
-        AmountText.Foreground = low
-            ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Colors.HotPink)
-            : (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+        var primary = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var brush) && brush is Brush found
+            ? found
+            : new SolidColorBrush(Colors.White);
+        AmountText.Foreground = low ? new SolidColorBrush(Colors.HotPink) : primary;
         WarningGlyph.Visibility = state is { HasError: true } ? Visibility.Visible : Visibility.Collapsed;
         Busy.IsActive = state?.IsLoading == true;
         Busy.Visibility = state?.IsLoading == true ? Visibility.Visible : Visibility.Collapsed;

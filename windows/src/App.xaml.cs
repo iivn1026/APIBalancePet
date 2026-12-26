@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using System.Reflection;
 
 namespace ApiBalancePet;
 
@@ -17,6 +18,9 @@ public partial class App : Application
         // details where the next run can read them.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             Log("unhandled: " + e.ExceptionObject);
+        // WinUI surfaces exceptions thrown on the UI thread here before terminating.
+        UnhandledException += (_, e) => Log("xaml unhandled: " + e.Exception);
+        Log($"starting {typeof(App).Assembly.GetName().Version} on {Environment.OSVersion}");
         try
         {
             InitializeComponent();
@@ -27,7 +31,7 @@ public partial class App : Application
         }
     }
 
-    private static void Log(string text)
+    internal static void Log(string text)
     {
         try
         {
@@ -57,6 +61,7 @@ public partial class App : Application
     private void Launch(LaunchActivatedEventArgs args)
     {
         var arguments = Environment.GetCommandLineArgs();
+        Log("launch args: " + string.Join(" ", arguments.Skip(1)));
         var preview = arguments.Contains("--preview");
         model = new AppModel(preview);
         if (preview) model.SeedPreview();
