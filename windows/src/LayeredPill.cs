@@ -280,9 +280,9 @@ public sealed class LayeredPill
     private static int Rgb(int r, int g, int b) => r | (g << 8) | (b << 16);
 
     private struct Point { public int X, Y; public Point(int x, int y) { X = x; Y = y; } }
-    private struct Rect { public int Left, Top, Right, Bottom; }
+    internal struct Rect { public int Left, Top, Right, Bottom; }
     private struct Blend { public byte Opacity, BlendFlags, AlphaFormat, Unused; }
-    private struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
+    internal struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
     private struct Msg { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public Point pt; }
 
     private struct WndClass

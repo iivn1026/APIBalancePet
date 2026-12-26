@@ -88,14 +88,41 @@ public partial class App : Application
         if (pill is null || model is null) return;
         var text = PillText.From(model.MenuBarState);
         pill.Render(text);
-        var work = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea
-                   ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var work = WorkArea();
         var saved = model.Settings.Bar;
         var x = saved is null ? work.Right - text.Width - 16 : (int)saved.X;
         var y = saved is null ? work.Bottom - 34 - 8 : (int)saved.Y;
         pill.PlaceAt(x, y, text.Width);
         App.Log($"pill: placed at {x},{y} width {text.Width}; saved={(saved is null ? "none" : $"{saved.X},{saved.Y}")}");
     }
+
+    /// <summary>Primary monitor work area in pixels, excluding the taskbar.</summary>
+    private static LayeredPill.Rect WorkArea()
+    {
+        var screen = GetDC(0);
+        var width = GetDeviceCaps(screen, 8 /* HORZRES */);
+        var height = GetDeviceCaps(screen, 10 /* VERTRES */);
+        ReleaseDC(0, screen);
+        var rect = new LayeredPill.Rect { Left = 0, Top = 0, Right = width, Bottom = height };
+        var info = new LayeredPill.MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<LayeredPill.MonitorInfo>() };
+        var monitor = MonitorFromRect(ref rect, 1 /* primary */);
+        return monitor != 0 && GetMonitorInfo(monitor, ref info) ? info.Work : rect;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetDC(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int ReleaseDC(nint hwnd, nint dc);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern int GetDeviceCaps(nint dc, int index);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint MonitorFromRect(ref LayeredPill.Rect rect, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfo(nint monitor, ref LayeredPill.MonitorInfo info);
 
     private void UpdatePill()
     {
