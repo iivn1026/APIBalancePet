@@ -33,7 +33,7 @@ if [ "${1:-}" = "--dmg" ]; then
   /usr/bin/ditto "$APP" "$STAGE/$NAME.app"
   ln -s /Applications "$STAGE/Applications"
   cp ../LICENSE "$STAGE/LICENSE.txt" 2>/dev/null || cp LICENSE "$STAGE/LICENSE.txt"
-  /usr/bin/hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+  /usr/bin/hdiutil create -volname "$NAME" -srcfolder "$STAGE" -fs HFS+ -ov -format UDZO "$DMG" >/dev/null
   rm -rf "$STAGE"
 fi
 
