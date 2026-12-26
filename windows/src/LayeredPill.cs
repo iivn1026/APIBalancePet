@@ -43,6 +43,7 @@ public sealed class LayeredPill
     private nint font;
     private int width = 112;
     private int pendingX = int.MinValue;
+    private bool paintedOnce;
     private int pendingY = int.MinValue;
 
     private static readonly WndProc Proc = WindowProc;
@@ -113,6 +114,10 @@ public sealed class LayeredPill
         hwnd = CreateWindowEx(WsExLayered | WsExToolWindow | WsExTopmost, "APIBalancePetPill", "APIBalancePet",
             WsPopup, 0, 0, width, Height, 0, 0, instance, 0);
         App.Log($"pill: window created hwnd={hwnd} error={Marshal.GetLastWin32Error()}");
+        // Without ShowWindow the window is never visible, whatever it paints.
+        SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
+            0x0001 | 0x0002 | 0x0040 /* NOSIZE | NOMOVE | SHOWWINDOW */);
+        App.Log($"pill: shown visible={IsWindowVisible(hwnd)}");
         font = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         App.Log($"pill: font={font}");
         ready.Set();
@@ -227,6 +232,11 @@ public sealed class LayeredPill
         var blend = new Blend { Opacity = 255 };
         if (!UpdateLayeredWindow(hwnd, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, UlwAlpha))
             App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error());
+        else if (!paintedOnce)
+        {
+            paintedOnce = true;
+            App.Log($"pill: painted {width}x{Height}");
+        }
 
         SelectObject(memory, previous);
         DeleteObject(surface);
@@ -346,6 +356,7 @@ public sealed class LayeredPill
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] private static extern nint GetModuleHandle(string? name);
     [DllImport("user32.dll", EntryPoint = "LoadCursorW")] private static extern nint LoadCursor(nint instance, int name);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
