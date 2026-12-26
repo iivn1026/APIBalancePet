@@ -84,14 +84,16 @@ public sealed class LayeredPill
             style = 0x0001 | 0x0002,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(Proc),
             hInstance = instance,
-            lpszClassName = "APIBalancePetPill",
+            lpszClassName = Marshal.StringToHGlobalUni("APIBalancePetPill"),
             hCursor = LoadCursor(0, 32644 /* IDC_SIZEALL */),
         };
-        RegisterClassW(ref wc);
+        var registered = RegisterClassW(ref wc);
+        App.Log($"pill: class registered={registered} error={Marshal.GetLastWin32Error()}");
         hwnd = CreateWindowEx(WsExLayered | WsExToolWindow | WsExTopmost, "APIBalancePetPill", "APIBalancePet",
             WsPopup, 0, 0, width, Height, 0, 0, instance, 0);
+        App.Log($"pill: window created hwnd={hwnd} error={Marshal.GetLastWin32Error()}");
         font = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        App.Log($"pill: window created hwnd={hwnd}");
+        App.Log($"pill: font={font}");
         ready.Set();
         while (GetMessageW(out var message, 0, 0, 0) > 0)
         {
@@ -289,8 +291,8 @@ public sealed class LayeredPill
     {
         public uint style;
         public nint lpfnWndProc, cbClsExtra, cbWndExtra, hInstance, hIcon, hCursor, hbrBackground;
-        public string? lpszMenuName;
-        public string lpszClassName;
+        public nint lpszMenuName;
+        public nint lpszClassName;
     }
 
     private delegate nint WndProc(nint hwnd, uint message, nint wParam, nint lParam);

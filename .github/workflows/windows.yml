@@ -42,6 +42,9 @@ jobs:
       - name: Smoke run
         shell: pwsh
         run: |
+          $explorer = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+          Write-Host "explorer session: $(if ($explorer) { $explorer.SessionId } else { 'none' }); current: $((Get-Process -Id $PID).SessionId); interactive: $([Environment]::UserInteractive)"
+
           Write-Host "WebView2 runtime: $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv)"
           $log = Join-Path $env:LOCALAPPDATA 'APIBalancePet\crash.log'
           foreach ($mode in @('preview', 'normal')) {
