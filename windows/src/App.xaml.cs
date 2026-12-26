@@ -64,10 +64,14 @@ public partial class App : Application
         Log("launch args: " + string.Join(" ", arguments.Skip(1)));
         var preview = arguments.Contains("--preview");
         model = new AppModel(preview);
+        Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
         bar = new BarWindow(model, () => ShowSettings());
+        Log("stage: bar constructed");
         bar.Activate();
+        Log("stage: bar activated");
         model.Start();
+        Log("stage: started");
     }
 
     public void ShowSettings()

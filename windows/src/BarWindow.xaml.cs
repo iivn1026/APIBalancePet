@@ -43,23 +43,29 @@ public sealed partial class BarWindow : Window
 
     public BarWindow(AppModel model, Action openSettings)
     {
+        App.Log("bar: before InitializeComponent");
         InitializeComponent();
+        App.Log("bar: after InitializeComponent");
         this.model = model;
         this.openSettings = openSettings;
         Title = "APIBalancePet 余额条";
         ExtendsContentIntoTitleBar = true;
         AppWindow.IsShownInSwitchers = false;
-        if (Branding.IconPath.Length > 0) AppWindow.SetIcon(Branding.IconPath);
         hwnd = WindowNative.GetWindowHandle(this);
+        App.Log("bar: hwnd ok");
         ConfigureNativeWindow();
+        App.Log("bar: native style ok");
         subclass = Subclass;
         SetWindowSubclass(hwnd, subclass, 1, 0);
         var work = PrimaryWorkArea();
         workingRight = work.Right;
         workingBottom = work.Bottom;
+        App.Log($"bar: work area ok {work.Left},{work.Top},{work.Right},{work.Bottom}");
 
         DetailsPage = (BalancePanelPage)Root.Resources["DetailsPageResource"];
+        App.Log("bar: details page loaded");
         DetailsPage.Configure(model, openSettings, showHeader: false);
+        App.Log("bar: details configured");
         detailsFlyout = new Flyout
         {
             Content = DetailsPage,
@@ -75,9 +81,12 @@ public sealed partial class BarWindow : Window
             var position = Position();
             model.SaveBarPosition(position.X, position.Y);
         };
+        App.Log("bar: before first UpdatePill");
         UpdatePill();
+        App.Log("bar: before RestorePosition");
         RestorePosition();
-        Activated += (_, _) => dispatcher.TryEnqueue(SafeFitSize);
+        App.Log("bar: restored");
+        Activated += (_, _) => SafeFitSize();
     }
 
     /// Re-measuring is cosmetic; a failure here must never take the bar down.

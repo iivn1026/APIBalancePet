@@ -43,18 +43,26 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $env:LOCALAPPDATA 'APIBalancePet\crash.log'
-          Remove-Item $log -ErrorAction SilentlyContinue
-          $process = Start-Process -FilePath "$PWD\out\APIBalancePet.exe" -ArgumentList '--preview' -PassThru
-          Start-Sleep -Seconds 12
-          $process.Refresh()
-          $alive = -not $process.HasExited
-          "alive=$alive"
-          if (Test-Path $log) { Get-Content $log }
-          if (-not $alive) {
-            "exit=$($process.ExitCode)"
-            exit 1
+          foreach ($mode in @('preview', 'normal')) {
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $exe = "$PWD\out\APIBalancePet.exe"
+            $process = if ($mode -eq 'preview') {
+              Start-Process -FilePath $exe -ArgumentList '--preview' -PassThru
+            } else {
+              Start-Process -FilePath $exe -PassThru
+            }
+            Start-Sleep -Seconds 12
+            $process.Refresh()
+            $alive = -not $process.HasExited
+            "mode=$mode alive=$alive"
+            if (Test-Path $log) { Get-Content $log }
+            if (-not $alive) {
+              "exit=$($process.ExitCode)"
+              exit 1
+            }
+            Stop-Process -Id $process.Id -Force
+            Start-Sleep -Seconds 2
           }
-          Stop-Process -Id $process.Id -Force
 
       - name: Package
         shell: pwsh

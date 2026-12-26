@@ -7,7 +7,7 @@ public static class Branding
     {
         get
         {
-            var candidate = Path.Combine(AppContext.BaseDirectory, "app.ico");
+            var candidate = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
             return File.Exists(candidate) ? candidate : "";
         }
     }
