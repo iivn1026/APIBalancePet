@@ -8,6 +8,32 @@
 
 
     <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid.Resources>
+            <!-- Declared before the controls that use them: WinUI does not resolve forward StaticResource references. -->
+            <!-- Rows behind the connection list: name plus the live status from the model. -->
+            <DataTemplate x:Key="AccountListItemTemplate" x:DataType="local:SelectionItem">
+                <Grid Margin="0,4,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="1">
+                        <TextBlock Text="{x:Bind Account.Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind Row.Secondary}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <FontIcon Grid.Column="1" Glyph="&#xE700;" FontSize="12"
+                              Visibility="{x:Bind Row.MenuBarBadge}"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                              ToolTipService.ToolTip="任务栏显示此连接" />
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="InlineErrorTemplate" x:DataType="local:ErrorItem">
+                <TextBlock Text="{x:Bind Text}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                           TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+            </DataTemplate>
+        </Grid.Resources>
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -130,30 +156,5 @@
             <Button Grid.Column="2" x:Name="SaveButton" Content="保存" Style="{StaticResource AccentButtonStyle}"
                     Click="Save_Click" />
         </Grid>
-        <Grid.Resources>
-            <!-- Rows behind the connection list: name plus the live status from the model. -->
-            <DataTemplate x:Key="AccountListItemTemplate" x:DataType="local:SelectionItem">
-                <Grid Margin="0,4,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="1">
-                        <TextBlock Text="{x:Bind Account.Name}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{x:Bind Row.Secondary}" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <FontIcon Grid.Column="1" Glyph="&#xE700;" FontSize="12"
-                              Visibility="{x:Bind Row.MenuBarBadge}"
-                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                              ToolTipService.ToolTip="任务栏显示此连接" />
-                </Grid>
-            </DataTemplate>
-            <DataTemplate x:Key="InlineErrorTemplate" x:DataType="local:ErrorItem">
-                <TextBlock Text="{x:Bind Text}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                           TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
-            </DataTemplate>
-        </Grid.Resources>
     </Grid>
 </Window>
