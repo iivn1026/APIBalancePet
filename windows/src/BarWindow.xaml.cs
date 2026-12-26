@@ -67,7 +67,7 @@ public sealed partial class BarWindow : Window
         pill = new PillHost(PillView,
             clicked: ToggleDetails,
             pressed: () => GetWindowRect(hwnd, out pressRect),
-            moved: DragTo,
+            moved: point => DragTo(point),
             released: () => ClampToWorkArea());
 
         BuildMenu();
@@ -214,7 +214,7 @@ public sealed partial class BarWindow : Window
         detailsFlyout.ShowAt(PillView);
     }
 
-    private void DragTo(NativePoint point)
+    private void DragTo(PillHost.NativePoint point)
     {
         GetCursorPos(out var cursor);
         var width = pressRect.Right - pressRect.Left;
