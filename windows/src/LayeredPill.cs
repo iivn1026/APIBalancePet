@@ -16,19 +16,22 @@ public sealed class LayeredPill
     private const int WsExLayered = 0x00080000;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTopmost = 0x00000008;
+    private const int UlwAlpha = 0x02;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpNoZOrder = 0x0004;
-    private const int UlwAlpha = 0x02;
-    private const uint WmApp = 0x8000;
-    private const uint WmRender = WmApp + 1;
-    private const uint WmMoveTo = WmApp + 2;
+    private const uint WmTaskbarCreated = 0x0C03; // registered by Explorer at runtime, same value every session
     private const uint WmMouseMove = 0x0200;
     private const uint WmLButtonDown = 0x0201;
     private const uint WmLButtonUp = 0x0202;
     private const uint WmRButtonUp = 0x0205;
+    private const uint WmCaptureChanged = 0x0215;
+    private const uint WmWtsSessionChange = 0x02B1;
+    private const uint WmSettingChange = 0x001A;
+    private const uint WmDisplayChange = 0x007E;
     private const uint WmTimer = 0x0113;
     private const int HtCaption = 2;
-    private const int HtClient = 1;
     private const int WmNcHitTest = 0x0084;
 
     private const int Height = 34;
@@ -42,9 +45,13 @@ public sealed class LayeredPill
     private nint hwnd;
     private nint font;
     private int width = 112;
-    private int pendingX = int.MinValue;
     private bool paintedOnce;
-    private int pendingY = int.MinValue;
+    private bool shown;
+    private bool exiting;
+    private int hoverX = int.MinValue;
+    private int hoverY = int.MinValue;
+    private nint tip;
+    private nint tipText;
 
     private static readonly WndProc Proc = WindowProc;
     private static LayeredPill? owner;
@@ -63,12 +70,22 @@ public sealed class LayeredPill
     public event Action? RightClicked;
     public event Action<int, int>? Moved;
 
-    /// <summary>Shows the pill with its top-left corner at (x, y).</summary>
-    public void Show(int x, int y)
+    /// <summary>
+    /// Raised on the window thread when the desktop could have replaced the pill's pixels without telling
+    /// it (Explorer restarting, a UAC secure desktop, session unlock, display settings). On any of these
+    /// the pixel surface handed to DWM earlier is no longer attached to what is on screen, and only the
+    /// owner can decide where the pill should be now.
+    /// </summary>
+    public event Action? SurfaceChanged;
+
+    /// <summary>The pill's own window, for Win32 popup menus that take an owner window.</summary>
+    public nint Handle
     {
-        targetX = x;
-        targetY = y;
-        Apply();
+        get
+        {
+            if (!ready.Wait(5000)) return 0;
+            return hwnd;
+        }
     }
 
     public void Render(PillText next)
@@ -77,8 +94,12 @@ public sealed class LayeredPill
         Apply();
     }
 
+    /// <summary>Target top-left corner, applied by the window thread on its next drained item.</summary>
     private volatile int targetX = int.MinValue;
     private volatile int targetY = int.MinValue;
+    private bool placed;
+    /// <summary>Width the pill would like right now; 0 means keep the current one.</summary>
+    private volatile int slideWidth;
 
     /// <summary>Target position, applied by the window thread on its next drained item.</summary>
     private readonly ConcurrentQueue<Action> work = new();
@@ -89,7 +110,7 @@ public sealed class LayeredPill
     /// </summary>
     private void Apply()
     {
-        if (threadId == 0) return;
+        if (threadId == 0 || exiting) return;
         work.Enqueue(() =>
         {
             try { Place(); }
@@ -111,28 +132,113 @@ public sealed class LayeredPill
         };
         var registered = RegisterClassW(ref wc);
         App.Log($"pill: class registered={registered} error={Marshal.GetLastWin32Error()}");
+        // Created hidden: the first frame is drawn into the bitmap first, and only then is the window shown.
         hwnd = CreateWindowEx(WsExLayered | WsExToolWindow | WsExTopmost, "APIBalancePetPill", "APIBalancePet",
             WsPopup, 0, 0, width, Height, 0, 0, instance, 0);
         App.Log($"pill: window created hwnd={hwnd} error={Marshal.GetLastWin32Error()}");
-        // Without ShowWindow the window is never visible, whatever it paints.
-        SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
-            0x0001 | 0x0002 | 0x0040 /* NOSIZE | NOMOVE | SHOWWINDOW */);
-        App.Log($"pill: shown visible={IsWindowVisible(hwnd)}");
         font = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         App.Log($"pill: font={font}");
         ready.Set();
         SetTimer(hwnd, 1, 15, 0);
-        Place();
         while (GetMessageW(out var message, 0, 0, 0) > 0)
         {
             if (message.message == WmTimer)
             {
                 while (work.TryDequeue(out var action)) action();
+                DrainLayout();
                 continue;
             }
             TranslateMessage(ref message);
             DispatchMessageW(ref message);
         }
+    }
+
+    /// <summary>
+    /// Paints the pill and only then shows it (or shows the new pixels) on screen. UpdateLayeredWindow with a
+    /// position both sets the window's place and replaces its whole surface in one step, so there is never a
+    /// visible window with nothing drawn in it.
+    /// </summary>
+    private void Present(int x, int y)
+    {
+        if (placed && GetWindowRect(hwnd, out var rect) && rect.Left == x && rect.Top == y && rect.Right - rect.Left == width) return;
+        var screen = GetDC(0);
+        var memory = CreateCompatibleDC(screen);
+        var surface = CreateSurface(memory, width, Height);
+        var previous = SelectObject(memory, surface);
+        PaintInto(memory);
+        var size = new Point(width, Height);
+        var source = new Point();
+        var destination = new Point(x, y);
+        var blend = new Blend { Opacity = 255 };
+        // Pass the destination point rather than IntPtr.Zero: zero would make the window jump to the top-left.
+        var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        if (!ok) App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error() + " at " + x + "," + y);
+        SelectObject(memory, previous);
+        DeleteObject(surface);
+        DeleteDC(memory);
+        ReleaseDC(0, screen);
+        if (!ok) return;
+        if (!shown)
+        {
+            // TOPMOST re-asserts the z-order and SHOWWINDOW makes the window visible; without it a created
+            // window never appears whatever it paints.
+            ShowWindow(hwnd, 5 /* SW_SHOWNOACTIVATE */);
+            SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
+                0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040 /* NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | SHOWWINDOW */);
+            shown = true;
+            App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
+        }
+        placed = true;
+        if (!paintedOnce)
+        {
+            paintedOnce = true;
+            App.Log($"pill: painted {width}x{Height} at {x},{y}");
+        }
+    }
+
+    /// <summary>
+    /// A top-down 32-bit DIB section, which is what UpdateLayeredWindow takes for per-pixel alpha. It is
+    /// zeroed, so everything the rounded rectangle does not touch stays fully transparent (alpha 0). GDI text
+    /// and shapes leave alpha at 0, so the region inside the rounded outline is filled with alpha 255
+    /// afterwards; it is the exact same outline, so the antialiased corners outside it keep their alpha 0.
+    /// </summary>
+    private nint CreateSurface(nint memory, int w, int h)
+    {
+        var header = new BitmapInfoHeader
+        {
+            Size = Marshal.SizeOf<BitmapInfoHeader>(),
+            Width = w,
+            Height = -h, // top-down
+            Planes = 1,
+            BitCount = 32,
+            Compression = 0,
+        };
+        var bits = IntPtr.Zero;
+        var dib = CreateDIBSection(memory, ref header, 0 /* DIB_RGB_COLORS */, out bits, 0, 0);
+        if (dib == 0) App.Log("pill: CreateDIBSection failed " + Marshal.GetLastWin32Error());
+        return dib;
+    }
+
+    private void PaintInto(nint memory)
+    {
+        FillTransparentRegion(memory);
+    {
+        PillText current;
+        lock (gate) current = text;
+        var background = CreateSolidBrush(Rgb(238, 240, 243));
+        var border = CreatePen(0, 1, Rgb(206, 211, 218));
+        var oldBrush = SelectObject(memory, background);
+        var oldPen = SelectObject(memory, border);
+        RoundRect(memory, 0, 0, width, Height, Radius * 2, Radius * 2);
+        SelectObject(memory, oldBrush);
+        SelectObject(memory, oldPen);
+        DeleteObject(background);
+        DeleteObject(border);
+
+        DrawIcon(memory);
+        DrawLabel(memory, current);
+        if (current.Busy) DrawBusy(memory);
+        if (current.Error) DrawWarning(memory);
     }
 
     private static nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam)
@@ -154,95 +260,187 @@ public sealed class LayeredPill
     {
         switch (message)
         {
-            case WmRender:
-                Place();
-                return 0;
-            case WmMoveTo:
-                pendingX = (int)wParam;
-                pendingY = (int)lParam;
-                Place();
-                return 0;
             case WmNcHitTest:
-                return HtCaption; // lets the user drag the bar by its body
-            case WmLButtonUp:
-                draggedView = !dragged;
-                dragged = false;
-                GetWindowRect(hwnd, out var rect);
-                if (draggedView)
-                {
-                    Clamp(ref rect);
-                    Moved?.Invoke(rect.Left, rect.Top);
-                }
-                else
-                {
-                    Clicked?.Invoke();
-                }
+                return HtCaption; // lets the user drag the pill by its body
+            case WmLButtonDown:
+                dragging = false;
+                dragFrom = default;
+                GetCursorPos(out dragFrom);
+                GetWindowRect(hwnd, out dragStart);
+                SetCapture(hwnd);
                 return 0;
             case WmMouseMove:
-                if ((wParam & 0x1) != 0) dragged = true;
+            case WmLButtonUp:
+                return OnMouseButton(wParam, message == WmLButtonUp);
+            case WmCaptureChanged:
+                if (dragging) FinishDrag();
                 return 0;
             case WmRButtonUp:
                 RightClicked?.Invoke();
+                return 0;
+            case WmDisplayChange:
+            case WmSettingChange:
+                // Both arrive for any window; only act when the screen layout actually differs.
+                CheckLayout();
+                return 0;
+            case WmTaskbarCreated:
+                // Explorer restarted and rebuilt the taskbar: whatever was on screen for us is gone.
+                if (shown) { App.Log("pill: taskbar recreated"); SurfaceChanged?.Invoke(); }
+                return 0;
+            case WmWtsSessionChange:
+                if (wParam == 4 /* WTS_SESSION_UNLOCK */ || wParam == 7 /* WTS_CONSOLE_CONNECT */ || wParam == 8 /* WTS_CONSOLE_DISCONNECT */ || wParam == 11 /* WTS_SESSION_REMOTE_CONNECT */)
+                {
+                    App.Log($"pill: session change {wParam}");
+                    // Same reasoning as the display events: note it now, act once the queue has drained.
+                    layoutEvent = true;
+                }
                 return 0;
         }
         return DefWindowProcW(hwnd, message, wParam, lParam);
     }
 
-    private bool dragged;
-    private bool draggedView;
+    private bool dragging;
+    private Point dragFrom;
+    private Rect dragStart;
+
+    /// <summary>
+    /// Button-up and mouse-move arrive with the button state in the low word of wParam; a drag is judged from
+    /// where the pointer is relative to where it went down, and the finished position is taken from the pointer
+    /// delta so the result is exact even when the messages were coalesced.
+    /// </summary>
+    private nint OnMouseButton(nint wParam, bool released)
+    {
+        if (released)
+        {
+            // The pointer position at release is authoritative: Windows may coalesce moves, and the button
+            // bit in wParam of the release message is not reliably set.
+            if (GetCursorPos(out var end)) Track(end);
+            if (dragging) FinishDrag();
+            else Clicked?.Invoke();
+            if (GetCapture() == hwnd) ReleaseCapture();
+            return 0;
+        }
+        if ((wParam & 0x1) == 0) return 0;
+        if (GetCursorPos(out var at)) Track(at);
+        return 0;
+    }
+
+    /// <summary>Follows the held pointer once it has really left the spot where the press began.</summary>
+    private void Track(Point at)
+    {
+        var dx = at.X - dragFrom.X;
+        var dy = at.Y - dragFrom.Y;
+        if (!dragging)
+        {
+            if (Math.Abs(dx) + Math.Abs(dy) < 3) return;
+            dragging = true;
+            App.Log("pill: drag started");
+        }
+        Follow(dragStart.Left + dx, dragStart.Top + dy);
+    }
+
+    /// <summary>Moves the window with the pointer, held inside the work area of the screen it is over.</summary>
+    private void Follow(int x, int y)
+    {
+        var rect = new Rect { Left = x, Top = y, Right = x + width, Bottom = y + Height };
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var monitor = MonitorFromRect(ref rect, 2 /* MONITOR_DEFAULTTONEAREST */);
+        if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+        if (GetWindowRect(hwnd, out var current) && current.Left == rect.Left && current.Top == rect.Top) return;
+        SetWindowPos(hwnd, 0, rect.Left, rect.Top, 0, 0, SwpNoActivate | SwpNoZOrder | SwpNoSize);
+    }
+
+    /// <summary>A finished drag keeps the window where the pointer left it and tells the app to remember it.</summary>
+    private void FinishDrag()
+    {
+        dragging = false;
+        if (!GetWindowRect(hwnd, out var rect)) return;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
+        if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+        SetWindowPos(hwnd, 0, rect.Left, rect.Top, width, Height, SwpNoActivate | SwpNoZOrder);
+        Moved?.Invoke(rect.Left, rect.Top);
+    }
+
+    /// <summary>Clamps rect into the work area, keeping its size.</summary>
+    private static void Fit(ref Rect rect, Rect work)
+    {
+        var w = rect.Right - rect.Left;
+        var h = rect.Bottom - rect.Top;
+        var x = work.Right - work.Left <= w ? work.Left : Math.Clamp(rect.Left, work.Left, work.Right - w);
+        var y = work.Bottom - work.Top <= h ? work.Top : Math.Clamp(rect.Top, work.Top, work.Bottom - h);
+        rect = new Rect { Left = x, Top = y, Right = x + w, Bottom = y + h };
+    }
 
     private void Place()
     {
         PillText current;
         lock (gate) current = text;
-        width = current.Width;
-        GetWindowRect(hwnd, out var rect);
-        var x = pendingX != int.MinValue ? pendingX : targetX != int.MinValue ? targetX : rect.Left;
-        var y = pendingY != int.MinValue ? pendingY : targetY != int.MinValue ? targetY : rect.Top;
-        pendingX = int.MinValue;
-        pendingY = int.MinValue;
-        SetWindowPos(hwnd, 0, x, y, width, Height, SwpNoActivate | SwpNoZOrder);
-        Paint(current);
+        width = Math.Clamp(current.Width, 96, 420);
+        if (!placed)
+        {
+            if (targetX == int.MinValue || targetY == int.MinValue || width == 0) return;
+            Present(targetX, targetY);
+            return;
+        }
+        var rect = new Rect();
+        GetWindowRect(hwnd, out rect);
+        rect.Right = rect.Left + width;
+        rect.Bottom = rect.Top + Height;
+        if (slideWidth != 0)
+        {
+            // Only grows into the space to its right; never pulls a pill the user placed back leftwards.
+            width = slideWidth;
+            rect.Right = rect.Left + width;
+            slideWidth = 0;
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
+            if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+        }
+        Present(rect.Left, rect.Top);
     }
 
-    private void Paint(PillText current)
+    /// <summary>
+    /// WM_DISPLAYCHANGE and WM_SETTINGCHANGE are sent to every window, so the window proc only notes them;
+    /// the timer acts on the note once the message queue has drained. Acting inside the handler would move
+    /// and repaint the window in the middle of the system's own desktop re-layout.
+    /// </summary>
+    private bool layoutEvent;
+
+    private void CheckLayout()
     {
-        var label = string.IsNullOrEmpty(current.Unit) ? current.Amount : $"{current.Amount} {current.Unit}";
-        var screen = GetDC(0);
-        var memory = CreateCompatibleDC(screen);
-        var surface = CreateCompatibleBitmap(screen, width, Height);
-        var previous = SelectObject(memory, surface);
+        if (!shown) return;
+        layoutEvent = true;
+    }
 
-        var background = CreateSolidBrush(Rgb(238, 240, 243));
-        var border = CreatePen(0, 1, Rgb(206, 211, 218));
-        var oldBrush = SelectObject(memory, background);
-        var oldPen = SelectObject(memory, border);
-        RoundRect(memory, 0, 0, width, Height, Radius * 2, Radius * 2);
-        SelectObject(memory, oldBrush);
-        SelectObject(memory, oldPen);
-        DeleteObject(background);
-        DeleteObject(border);
+    private void DrainLayout()
+    {
+        if (!layoutEvent) return;
+        layoutEvent = false;
+        App.Log("pill: display settings changed");
+        SurfaceChanged?.Invoke();
+    }
 
-        DrawIcon(memory);
-        DrawLabel(memory, current);
-        if (current.Busy) DrawBusy(memory);
-        if (current.Error) DrawWarning(memory);
-
-        var size = new Point(width, Height);
-        var source = new Point();
-        var blend = new Blend { Opacity = 255 };
-        if (!UpdateLayeredWindow(hwnd, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, UlwAlpha))
-            App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error());
-        else if (!paintedOnce)
-        {
-            paintedOnce = true;
-            App.Log($"pill: painted {width}x{Height} label \"{label}\"");
-        }
-
-        SelectObject(memory, previous);
-        DeleteObject(surface);
-        DeleteDC(memory);
-        ReleaseDC(0, screen);
+    /// <summary>Sets the alpha byte to 255 for every pixel inside the pill's rounded outline.</summary>
+    private void FillTransparentRegion(nint memory)
+    {
+        var layer = CreateCompatibleDC(memory);
+        var region = CreateCompatibleBitmap(memory, width, Height);
+        var old = SelectObject(layer, region);
+        // Solid black at alpha 255; the mask only uses the 8-bit alpha channel, the colour is never shown.
+        var white = CreateSolidBrush(unchecked((int)0xFF000000));
+        var oldBrush = SelectObject(layer, white);
+        var oldPen = SelectObject(layer, GetStockObject(8 /* NULL_PEN */));
+        RoundRect(layer, 0, 0, width, Height, Radius * 2, Radius * 2);
+        SelectObject(layer, oldBrush);
+        SelectObject(layer, oldPen);
+        DeleteObject(white);
+        var blend = new BlendFunction { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 0 };
+        var blended = AlphaBlend(memory, 0, 0, width, Height, layer, 0, 0, width, Height, ref blend);
+        if (!blended) App.Log("pill: AlphaBlend failed " + Marshal.GetLastWin32Error());
+        SelectObject(layer, old);
+        DeleteObject(region);
+        DeleteDC(layer);
     }
 
     private void DrawIcon(nint dc)
@@ -293,29 +491,63 @@ public sealed class LayeredPill
         DeleteObject(brush);
     }
 
-    private void Clamp(ref Rect rect)
-    {
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        GetMonitorInfo(MonitorFromRect(ref rect, 2 /* nearest */), ref info);
-        var w = rect.Right - rect.Left;
-        var h = rect.Bottom - rect.Top;
-        var x = Math.Clamp(rect.Left, info.Work.Left, Math.Max(info.Work.Left, info.Work.Right - w));
-        var y = Math.Clamp(rect.Top, info.Work.Top, Math.Max(info.Work.Top, info.Work.Bottom - h));
-        SetWindowPos(hwnd, 0, x, y, w, h, SwpNoActivate | SwpNoZOrder);
-        rect = new Rect { Left = x, Top = y, Right = x + w, Bottom = y + h };
-    }
-
-    /// <summary>Moves the pill and sizes it for the given text.</summary>
+    /// <summary>First placement for the given text, in screen pixels.</summary>
     public void PlaceAt(int x, int y, int w)
     {
+        _ = w; // the width comes from the text handed to Render
         targetX = x;
         targetY = y;
-        _ = w;
+        placed = false;
+        Apply();
+    }
+
+    /// <summary>Re-applies a corrected placement (display or taskbar change) on the window thread.</summary>
+    public void Restore(int x, int y)
+    {
+        work.Enqueue(() =>
+        {
+            try
+            {
+                targetX = x;
+                targetY = y;
+                placed = false;
+                Place();
+                // The window may have been handed to a new desktop; TopMost + visible again is harmless.
+                if (shown) SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | 0x0040 /* SHOWWINDOW */);
+            }
+            catch (Exception error) { App.Log("pill: restore failed: " + error); }
+        });
+    }
+
+    /// <summary>Draws the current pixels again at the same place (after the desktop reset the surface).</summary>
+    public void Repaint()
+    {
+        work.Enqueue(() =>
+        {
+            try
+            {
+                placed = false;
+                Place();
+                if (shown) SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            }
+            catch (Exception error) { App.Log("pill: repaint failed: " + error); }
+        });
+    }
+
+    /// <summary>
+    /// Called after Render changed the text width. A widened pill keeps its left edge and is pulled back only
+    /// when it would run past the right edge of its screen; the usual case is the pill starting as "—" at the
+    /// bottom-right corner and then growing to fit "24.84 USD".
+    /// </summary>
+    public void Slide(int w)
+    {
+        slideWidth = w;
         Apply();
     }
 
     public void Dispose()
     {
+        exiting = true;
         if (threadId != 0) PostThreadMessage(threadId, 0x0012 /* WM_QUIT */, 0, 0);
     }
 
@@ -356,7 +588,13 @@ public sealed class LayeredPill
         int width, int height, nint parent, nint menu, nint instance, nint param);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] private static extern nint GetModuleHandle(string? name);
     [DllImport("user32.dll", EntryPoint = "LoadCursorW")] private static extern nint LoadCursor(nint instance, int name);
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll", EntryPoint = "GetWindowRect", SetLastError = true)] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll", EntryPoint = "ShowWindow")] private static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern nint SetCapture(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern nint GetCapture();
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
@@ -367,6 +605,8 @@ public sealed class LayeredPill
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] private static extern int DeleteDC(nint dc);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
+    [DllImport("gdi32.dll")] private static extern nint CreateDIBSection(nint dc, ref BitmapInfoHeader header, uint usage, out IntPtr bits, nint section, uint offset);
+    [DllImport("gdi32.dll")] private static extern bool AlphaBlend(nint dst, int dx, int dy, int dw, int dh, nint src, int sx, int sy, int sw, int sh, ref BlendFunction blend);
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
@@ -383,7 +623,16 @@ public sealed class LayeredPill
     [DllImport("gdi32.dll")] private static extern int SetTextColor(nint dc, int color);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "DrawTextW")]
     private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint format);
-    [DllImport("user32.dll")]
-    private static extern bool UpdateLayeredWindow(nint hwnd, nint screen, IntPtr screenPos, ref Point size,
+    [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow", SetLastError = true)]
+    private static extern bool UpdateLayeredWindow(nint hwnd, nint screen, ref Point screenPos, ref Point size,
         nint memory, ref Point source, int colorKey, ref Blend blend, int flags);
+
+    private struct BitmapInfoHeader
+    {
+        public int Size, Width, Height;
+        public short Planes, BitCount;
+        public int Compression, SizeImage, XPelsPerMeter, YPelsPerMeter, ClrUsed, ClrImportant;
+    }
+
+    private struct BlendFunction { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
 }

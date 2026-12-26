@@ -64,6 +64,10 @@ jobs:
             & "$PWD\tools\list-windows.ps1" -ProcessId $process.Id
             & "$PWD\tools\screenshot.ps1" -Path "$PWD\smoke-$mode.png"
             "screenshot: $PWD\smoke-$mode.png"
+            # Also read back the pill window itself (UpdateLayeredWindow-drawn windows do not always end up
+            # in a desktop grab), plus the topmost band it should sit in.
+            & "$PWD\tools\pill-snapshot.ps1" -ProcessId $process.Id -Path "$PWD\smoke-$mode-pill.png" -Log "$PWD\smoke-$mode-pill.txt"
+            if (Test-Path "$PWD\smoke-$mode-pill.txt") { Get-Content "$PWD\smoke-$mode-pill.txt" }
             Stop-Process -Id $process.Id -Force
             Start-Sleep -Seconds 2
           }
@@ -92,3 +96,4 @@ jobs:
             windows/APIBalancePet-4.0.0-win-x64.zip
             windows/SHA256SUMS.txt
             windows/smoke-*.png
+            windows/smoke-*-pill.txt

@@ -19,5 +19,7 @@
     <Compile Include="..\src\BalanceService.cs" Link="Shared\BalanceService.cs" />
     <Compile Include="..\src\Credentials.cs" Link="Shared\Credentials.cs" />
     <Compile Include="..\src\Settings.cs" Link="Shared\Settings.cs" />
+    <Compile Include="..\src\PillPlacement.cs" Link="Shared\PillPlacement.cs" />
+    <Compile Include="..\src\PillText.cs" Link="Shared\PillText.cs" />
   </ItemGroup>
 </Project>

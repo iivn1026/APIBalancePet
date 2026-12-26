@@ -68,11 +68,15 @@ public partial class App : Application
         model = new AppModel(preview);
         Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
+        // Installed now, before any window exists, so a display or session event is never missed; it
+        // fires for any attached screen, not only the primary.
+        Microsoft.UI.Windowing.DisplayArea.Primary.Changed += (_, _) => dispatcher.TryEnqueue(OnDisplayChanged);
         pill = new LayeredPill();
-        // Left click opens the balance panel; the menu handles settings and quit.
+        // Left click opens the balance panel; right click shows the same items as a Win32 popup menu.
         pill.Clicked += () => dispatcher.TryEnqueue(ShowPanel);
         pill.RightClicked += () => dispatcher.TryEnqueue(ShowPillMenu);
         pill.Moved += (x, y) => dispatcher.TryEnqueue(() => model.SaveBarPosition(x, y));
+        pill.SurfaceChanged += () => dispatcher.TryEnqueue(OnPillSurfaceChanged);
         PlacePill();
         model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
         model.AccountsChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
@@ -88,46 +92,66 @@ public partial class App : Application
         if (pill is null || model is null) return;
         var text = PillText.From(model.MenuBarState);
         pill.Render(text);
-        var work = WorkArea();
         var saved = model.Settings.Bar;
-        var x = saved is null ? work.Right - text.Width - 16 : (int)saved.X;
-        var y = saved is null ? work.Bottom - 34 - 8 : (int)saved.Y;
+        var (x, y) = PillPlacement.Resolve(text.Width, PillPlacement.Height, saved is null ? null : (saved.X, saved.Y), WorkAreas());
         pill.PlaceAt(x, y, text.Width);
-        App.Log($"pill: placed at {x},{y} width {text.Width}; saved={(saved is null ? "none" : $"{saved.X},{saved.Y}")}");
+        App.Log($"pill: placed at {x},{y} width {text.Width}; saved={(saved is null ? "none" : $"{saved.X},{saved.Y}")}; work={string.Join(" ", WorkAreas().Select(a => $"{a.Left},{a.Top},{a.Right},{a.Bottom}"))}");
     }
 
-    /// <summary>Primary monitor work area in pixels, excluding the taskbar.</summary>
-    private static LayeredPill.Rect WorkArea()
+    /// <summary>Work areas of every attached screen in pixels, primary first, taskbars excluded.</summary>
+    private static List<(int Left, int Top, int Right, int Bottom)> WorkAreas()
     {
-        var screen = GetDC(0);
-        var width = GetDeviceCaps(screen, 8 /* HORZRES */);
-        var height = GetDeviceCaps(screen, 10 /* VERTRES */);
-        ReleaseDC(0, screen);
-        var rect = new LayeredPill.Rect { Left = 0, Top = 0, Right = width, Bottom = height };
-        var info = new LayeredPill.MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<LayeredPill.MonitorInfo>() };
-        var monitor = MonitorFromRect(ref rect, 1 /* primary */);
-        return monitor != 0 && GetMonitorInfo(monitor, ref info) ? info.Work : rect;
+        var areas = new List<(int, int, int, int)>();
+        var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
+        EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+        {
+            if (GetMonitorInfoW(monitor, ref info))
+            {
+                var work = info.rcWork;
+                var entry = (work.Left, work.Top, work.Right, work.Bottom);
+                if ((info.dwFlags & 1 /* MONITORINFOF_PRIMARY */) != 0) areas.Insert(0, entry);
+                else areas.Add(entry);
+            }
+            return true;
+        }, 0);
+        return areas;
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern nint GetDC(nint hwnd);
+    private void OnDisplayChanged() => Rehome("display changed");
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int ReleaseDC(nint hwnd, nint dc);
+    private void OnPillSurfaceChanged() => Rehome("surface reset");
 
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern int GetDeviceCaps(nint dc, int index);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern nint MonitorFromRect(ref LayeredPill.Rect rect, uint flags);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
-    private static extern bool GetMonitorInfo(nint monitor, ref LayeredPill.MonitorInfo info);
+    /// <summary>
+    /// Re-checks the remembered position after anything that can change the screen layout or replace what is
+    /// on screen (Explorer restart, unlock, display settings). A saved spot inside a current work area is kept
+    /// as is; one that no longer is gets moved into the nearest work area.
+    /// </summary>
+    private void Rehome(string reason)
+    {
+        if (pill is null || model is null) return;
+        var saved = model.Settings.Bar;
+        if (saved is null) { PlacePill(); return; }
+        var text = PillText.From(model.MenuBarState);
+        var (x, y) = PillPlacement.Resolve(text.Width, PillPlacement.Height, (saved.X, saved.Y), WorkAreas());
+        if ((int)Math.Round(saved.X) == x && (int)Math.Round(saved.Y) == y)
+        {
+            // Still the right spot. Re-presenting at the same place is a no-op unless the surface was lost,
+            // in which case App.PlacePill forces a fresh UpdateLayeredWindow.
+            if (reason == "surface reset") { App.Log($"pill: {reason}, position unchanged at {x},{y}"); pill.Repaint(); }
+            return;
+        }
+        App.Log($"pill: {reason}, moved from {saved.X},{saved.Y} to {x},{y} work={string.Join(" ", WorkAreas().Select(a => $"{a.Left},{a.Top},{a.Right},{a.Bottom}"))}");
+        pill.Restore(x, y);
+    }
 
     private void UpdatePill()
     {
         if (pill is null || model is null) return;
-        pill.Render(PillText.From(model.MenuBarState));
+        var next = PillText.From(model.MenuBarState);
+        pill.Render(next);
+        // The amount growing from "—" to "24.84 USD" widens the pill. Keep it where the user left it; only the
+        // default bottom-right spot slides left so it stays clear of the screen edge.
+        if (model.Settings.Bar is null) pill.Slide(next.Width);
     }
 
     private void ShowPanel()
@@ -149,20 +173,34 @@ public partial class App : Application
 
     private void ShowPillMenu()
     {
-        var menu = new MenuFlyout();
-        var refresh = new MenuFlyoutItem { Text = "立即刷新" };
-        refresh.Click += (_, _) => model?.RefreshAll();
-        var settings = new MenuFlyoutItem { Text = "设置…" };
-        settings.Click += (_, _) => ShowSettings();
-        var quit = new MenuFlyoutItem { Text = "退出" };
-        quit.Click += (_, _) => Quit();
-        menu.Items.Add(refresh);
-        menu.Items.Add(settings);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(quit);
-        var anchor = settingsWindow?.Content as FrameworkElement;
-        if (anchor is not null) menu.ShowAt(anchor);
+        // A WinUI flyout needs a laid-out anchor element and the app has no main window, so the menu is
+        // the native Win32 one, shown over the pill.
+        var menu = CreatePopupMenu();
+        if (menu == 0) { App.Log("pill: could not create the menu"); return; }
+        AppendMenuW(menu, 0, RefreshCommand, "立即刷新");
+        AppendMenuW(menu, 0, SettingsCommand, "设置…");
+        AppendMenuW(menu, 2 /* MF_SEPARATOR */, 0, null);
+        AppendMenuW(menu, 0, QuitCommand, "退出");
+        GetCursorPos(out var at);
+        // The owner being foreground lets the menu close when the user clicks elsewhere, like a tray menu.
+        SetForegroundWindow(pillHwndForMenu);
+        var picked = TrackPopupMenuEx(menu, 0x0100 /* TPM_RETURNCMD */ | 0x0080 /* TPM_NONOTIFY */, at.X, at.Y, pillHwndForMenu, 0);
+        PostMessageW(pillHwndForMenu, 0 /* WM_NULL */, 0, 0);
+        DestroyMenu(menu);
+        App.Log($"pill: menu picked {picked}");
+        switch (picked)
+        {
+            case RefreshCommand: model?.RefreshAll(); break;
+            case SettingsCommand: ShowSettings(); break;
+            case QuitCommand: Quit(); break;
+        }
     }
+
+    private const uint RefreshCommand = 0x1001;
+    private const uint SettingsCommand = 0x1002;
+    private const uint QuitCommand = 0x1003;
+
+    private nint pillHwndForMenu => pill?.Handle ?? 0;
 
     public void ShowSettings()
     {
@@ -181,4 +219,46 @@ public partial class App : Application
         pill?.Dispose();
         Exit();
     }
+
+    private delegate bool MonitorEnumProc(nint monitor, nint dc, ref LayeredPill.Rect rect, nint data);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public LayeredPill.Rect rcMonitor;
+        public LayeredPill.Rect rcWork;
+        public uint dwFlags;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorEnumProc callback, nint data);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfoW(nint monitor, ref MONITORINFO info);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint CreatePopupMenu();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint owner, nint parameters);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyMenu(nint menu);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 }
+
