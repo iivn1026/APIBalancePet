@@ -1,3 +1,4 @@
+import APIBalancePetCore
 import AppKit
 import SwiftUI
 
@@ -12,15 +13,25 @@ enum Capture {
         let name = arguments[index + 1]
         let path = arguments[index + 2]
         let dark = !arguments.contains("--light")
+        // --height N renders the settings view at another window size (default 600).
+        // --empty uses a store with no connections, like a first launch.
+        let heightIndex = arguments.firstIndex(of: "--height")
+        let settingsHeight = heightIndex.flatMap { index -> CGFloat? in
+            arguments.count > index + 1 ? CGFloat(Double(arguments[index + 1]) ?? 600) : nil
+        } ?? 600
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            let model = AppModel(preview: true)
+            let preview = AppModel(preview: true)
+            let model = arguments.contains("--empty")
+                ? AppModel(settings: SettingsStore(fileURL: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("apibalancepet-empty-\(UUID().uuidString).json")))
+                : preview
             switch name {
             case "panel":
-                render(width: 360, path: path, dark: dark) { BalancePanel(model: model, inWindow: true) }
+                render(width: 360, path: path, dark: dark) { BalancePanel(model: preview, inWindow: true) }
             case "settings":
-                render(width: 820, height: 600, path: path, dark: dark) { SettingsView(model: model, openSettingsTab: true) }
+                render(width: 820, height: settingsHeight, path: path, dark: dark) { SettingsView(model: model) }
             case "menubar":
-                render(width: 160, height: 26, path: path, dark: dark) { MenuBarLabel(model: model) }
+                render(width: 160, height: 26, path: path, dark: dark) { MenuBarLabel(model: preview) }
             default:
                 break
             }

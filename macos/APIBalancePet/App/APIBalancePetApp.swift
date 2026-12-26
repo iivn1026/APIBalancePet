@@ -44,7 +44,11 @@ struct APIBalancePetApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // `--regular` keeps a Dock icon and menu bar for local UI inspection; the normal
+        // launch is a menu bar accessory with no Dock presence.
+        if !CommandLine.arguments.contains("--regular") {
+            NSApp.setActivationPolicy(.accessory)
+        }
         Probe.runIfRequested()
         Capture.runIfRequested()
         Automation.runIfRequested()

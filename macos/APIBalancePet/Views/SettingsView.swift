@@ -44,38 +44,18 @@ struct SettingsView: View {
         }
     }
 
-    /// Sidebar list with fixed-width rows and add/remove controls beneath it.
+    /// Sidebar list with fixed-width rows. Add/remove live in the window footer, which is drawn
+    /// above every pane and cannot be covered by the sidebar material.
     private var connectionSidebar: some View {
-        VStack(spacing: 0) {
-            List(selection: $selection) {
-                ForEach(draft.accounts) { account in
-                    AccountRow(account: account, isMenuBar: account.showsInMenuBar,
-                               state: model.states[account.id])
-                        .tag(account.id)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
-                }
+        List(selection: $selection) {
+            ForEach(draft.accounts) { account in
+                AccountRow(account: account, isMenuBar: account.showsInMenuBar,
+                           state: model.states[account.id])
+                    .tag(account.id)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
             }
-            .listStyle(.sidebar)
-            Divider()
-            HStack(spacing: 8) {
-                Button { addAccount() } label: {
-                    Image(systemName: "plus")
-                }
-                .help("添加连接")
-                Button(role: .destructive) { removeSelected() } label: {
-                    Image(systemName: "minus")
-                }
-                .disabled(selection == nil)
-                .help("删除连接")
-                Spacer()
-                if !draft.accounts.isEmpty {
-                    Text("\(draft.accounts.count) 个连接").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.bordered)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
+        .listStyle(.sidebar)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
 
@@ -188,7 +168,31 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            HStack(spacing: 8) {
+                if tab == .connections {
+                    Button(action: addAccount) {
+                        Label("添加连接", systemImage: "plus")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .help("添加连接")
+                    Button(role: .destructive, action: removeSelected) {
+                        Label("删除连接", systemImage: "minus")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .disabled(selection == nil)
+                    .help("删除连接")
+                    if !draft.accounts.isEmpty {
+                        Text("\(draft.accounts.count) 个连接")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if savedNotice {
                     Label("已保存", systemImage: "checkmark.circle")
                         .font(.caption)
