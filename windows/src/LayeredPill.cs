@@ -63,15 +63,27 @@ public sealed class LayeredPill
     /// <summary>Shows the pill with its top-left corner at (x, y).</summary>
     public void Show(int x, int y)
     {
-        if (threadId == 0) return;
-        PostThreadMessage(threadId, WmMoveTo, x, y);
-        PostThreadMessage(threadId, WmRender, 0, 0);
+        targetX = x;
+        targetY = y;
+        Apply();
     }
 
     public void Render(PillText next)
     {
         lock (gate) text = next;
-        if (threadId == 0) return;
+        Apply();
+    }
+
+    private volatile int targetX = int.MinValue;
+    private volatile int targetY = int.MinValue;
+
+    /// <summary>
+    /// Threaded messages posted before the window exists are dropped by Windows, so the target
+    /// position lives in fields and the window thread picks it up on its first paint.
+    /// </summary>
+    private void Apply()
+    {
+        if (threadId == 0 || hwnd == 0) return;
         PostThreadMessage(threadId, WmRender, 0, 0);
     }
 
@@ -122,11 +134,12 @@ public sealed class LayeredPill
         switch (message)
         {
             case WmRender:
-                Place(); // applies a pending MoveTo and redraws
+                Place();
                 return 0;
             case WmMoveTo:
                 pendingX = (int)wParam;
                 pendingY = (int)lParam;
+                Place();
                 return 0;
             case WmNcHitTest:
                 return HtCaption; // lets the user drag the bar by its body
@@ -163,8 +176,8 @@ public sealed class LayeredPill
         lock (gate) current = text;
         width = current.Width;
         GetWindowRect(hwnd, out var rect);
-        var x = pendingX == int.MinValue ? rect.Left : pendingX;
-        var y = pendingY == int.MinValue ? rect.Top : pendingY;
+        var x = pendingX != int.MinValue ? pendingX : targetX != int.MinValue ? targetX : rect.Left;
+        var y = pendingY != int.MinValue ? pendingY : targetY != int.MinValue ? targetY : rect.Top;
         pendingX = int.MinValue;
         pendingY = int.MinValue;
         SetWindowPos(hwnd, 0, x, y, width, Height, SwpNoActivate | SwpNoZOrder);
@@ -265,13 +278,13 @@ public sealed class LayeredPill
         rect = new Rect { Left = x, Top = y, Right = x + w, Bottom = y + h };
     }
 
-    /// <summary>Moves the pill, keeping it inside the nearest monitor's work area.</summary>
+    /// <summary>Moves the pill and sizes it for the given text.</summary>
     public void PlaceAt(int x, int y, int w)
     {
-        pendingX = x;
-        pendingY = y;
-        width = w;
-        if (threadId != 0) PostThreadMessage(threadId, WmRender, 0, 0);
+        targetX = x;
+        targetY = y;
+        _ = w;
+        Apply();
     }
 
     public void Dispose()
