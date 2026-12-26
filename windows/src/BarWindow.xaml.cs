@@ -68,7 +68,7 @@ public sealed partial class BarWindow : Window
             clicked: ToggleDetails,
             pressed: () => GetWindowRect(hwnd, out pressRect),
             moved: DragTo,
-            released: ClampToWorkArea);
+            released: () => ClampToWorkArea());
 
         BuildMenu();
         model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
@@ -251,9 +251,11 @@ public sealed partial class BarWindow : Window
         menu.Items.Add(settings);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(quit);
+        // WebView2 content swallows right-clicks, so the host element's ContextRequested is the
+        // only reliable place to show the menu.
         PillView.ContextRequested += (_, e) =>
         {
-            menu.ShowAt(PillView, new FlyoutShowOptions { Position = e.GetPosition(PillView) });
+            menu.ShowAt(PillView);
             e.Handled = true;
         };
     }
