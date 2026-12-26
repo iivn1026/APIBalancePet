@@ -68,7 +68,8 @@ public sealed partial class BarWindow : Window
             clicked: ToggleDetails,
             pressed: () => GetWindowRect(hwnd, out pressRect),
             moved: point => DragTo(point),
-            released: () => ClampToWorkArea());
+            released: () => ClampToWorkArea(),
+            menuRequested: ShowMenu);
 
         BuildMenu();
         model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
@@ -214,12 +215,12 @@ public sealed partial class BarWindow : Window
         detailsFlyout.ShowAt(PillView);
     }
 
-    private void DragTo(PillHost.NativePoint point)
+    /// <summary>Moves the window by the pointer delta reported by the page since the press.</summary>
+    private void DragTo(PillHost.Point delta)
     {
-        GetCursorPos(out var cursor);
         var width = pressRect.Right - pressRect.Left;
         var height = pressRect.Bottom - pressRect.Top;
-        MoveWindow(hwnd, pressRect.Left + (cursor.X - point.X), pressRect.Top + (cursor.Y - point.Y), width, height, true);
+        MoveWindow(hwnd, pressRect.Left + delta.X, pressRect.Top + delta.Y, width, height, true);
     }
 
     private void ClampToWorkArea()
@@ -253,12 +254,10 @@ public sealed partial class BarWindow : Window
         menu.Items.Add(quit);
         // WebView2 content swallows right-clicks, so the host element's ContextRequested is the
         // only reliable place to show the menu.
-        PillView.ContextRequested += (_, e) =>
-        {
-            menu.ShowAt(PillView);
-            e.Handled = true;
-        };
     }
+
+    /// <summary>Right-click menu, requested by the page (it swallows native context menus).</summary>
+    private void ShowMenu() => menu.ShowAt(PillView);
 
     // MARK: Window plumbing
 

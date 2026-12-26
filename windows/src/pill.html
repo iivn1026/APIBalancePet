@@ -49,8 +49,8 @@
     const unit = document.getElementById('unit');
     const pill = document.getElementById('pill');
     const spinner = document.getElementById('spinner');
-    let moved = false;
-    function post(kind, x, y) { window.chrome.webview.postMessage(JSON.stringify({ kind, x, y })); }
+    let pressed = false, moved = false, startX = 0, startY = 0;
+    function post(message) { window.chrome.webview.postMessage(JSON.stringify(message)); }
     function apply(data) {
       amount.textContent = data.amount || '—';
       unit.textContent = data.unit || '';
@@ -65,21 +65,32 @@
       } catch (err) {}
     });
     pill.addEventListener('mousedown', e => {
+      if (e.button === 2) { post({ kind: 'rightclick' }); return; }
       if (e.button !== 0) return;
+      pressed = true;
       moved = false;
-      post('press', e.screenX, e.screenY);
+      startX = e.screenX;
+      startY = e.screenY;
+      post({ kind: 'press' });
     });
     window.addEventListener('mousemove', e => {
-      if (e.buttons !== 1) return;
+      if (!pressed || e.buttons !== 1) return;
+      const dx = e.screenX - startX;
+      const dy = e.screenY - startY;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       moved = true;
-      post('move', e.screenX, e.screenY);
+      post({ kind: 'move', dx, dy });
     });
     window.addEventListener('mouseup', e => {
-      if (e.button !== 0) return;
-      post('release', e.screenX, e.screenY);
-      if (!moved) post('click', e.screenX, e.screenY);
+      if (!pressed || e.button !== 0) return;
+      pressed = false;
+      post({ kind: 'release' });
+      if (!moved) post({ kind: 'click' });
     });
-    window.chrome.webview.addEventListener('message', () => {});
+    document.addEventListener('contextmenu', e => e.preventDefault());
+    window.chrome.webview.addEventListener('message', e => {
+      try { post({ kind: 'ready' }); } catch (err) {}
+    });
   </script>
 </body>
 </html>
