@@ -1,4 +1,6 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using System.Reflection;
 
 namespace ApiBalancePet;
@@ -6,7 +8,7 @@ namespace ApiBalancePet;
 public partial class App : Application
 {
     private SettingsWindow? settingsWindow;
-    private BarWindow? bar;
+    private LayeredPill? pill;
     private AppModel? model;
 
     /// Shared app state for windows that need it (bound in XAML via App.Current).
@@ -66,12 +68,73 @@ public partial class App : Application
         model = new AppModel(preview);
         Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
-        bar = new BarWindow(model, () => ShowSettings());
-        Log("stage: bar constructed");
-        bar.Activate();
-        Log("stage: bar activated");
+        pill = new LayeredPill();
+        // Left click opens the balance panel; the menu handles settings and quit.
+        pill.Clicked += () => dispatcher.TryEnqueue(ShowPanel);
+        pill.RightClicked += () => dispatcher.TryEnqueue(ShowPillMenu);
+        pill.Moved += (x, y) => dispatcher.TryEnqueue(() => model.SaveBarPosition(x, y));
+        PlacePill();
+        model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
+        model.AccountsChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
         model.Start();
         Log("stage: started");
+    }
+
+    private DispatcherQueue dispatcher => DispatcherQueue.GetForCurrentThread();
+
+    /// <summary>Sizes the pill for its text and puts it where the user left it, or bottom right.</summary>
+    private void PlacePill()
+    {
+        if (pill is null || model is null) return;
+        var text = PillText.From(model.MenuBarState);
+        pill.Render(text);
+        var work = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea
+                   ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var saved = model.Settings.Bar;
+        var x = saved is null ? work.Right - text.Width - 16 : (int)saved.X;
+        var y = saved is null ? work.Bottom - 34 - 8 : (int)saved.Y;
+        pill.PlaceAt(x, y, text.Width);
+        App.Log($"pill: placed at {x},{y} width {text.Width}; saved={(saved is null ? "none" : $"{saved.X},{saved.Y}")}");
+    }
+
+    private void UpdatePill()
+    {
+        if (pill is null || model is null) return;
+        pill.Render(PillText.From(model.MenuBarState));
+    }
+
+    private void ShowPanel()
+    {
+        model?.RefreshAll();
+        if (model is null) return;
+        if (panel is null || panel.Content is not BalancePanelPage)
+        {
+            var page = new BalancePanelPage();
+            page.Configure(model, ShowSettings, showHeader: true);
+            panel = new Window { Title = "API 余额", Content = page };
+            panel.Closed += (_, _) => panel = null;
+            panel.AppWindow.Resize(new Windows.Graphics.SizeInt32(380, 520));
+        }
+        panel.Activate();
+    }
+
+    private Window? panel;
+
+    private void ShowPillMenu()
+    {
+        var menu = new MenuFlyout();
+        var refresh = new MenuFlyoutItem { Text = "立即刷新" };
+        refresh.Click += (_, _) => model?.RefreshAll();
+        var settings = new MenuFlyoutItem { Text = "设置…" };
+        settings.Click += (_, _) => ShowSettings();
+        var quit = new MenuFlyoutItem { Text = "退出" };
+        quit.Click += (_, _) => Quit();
+        menu.Items.Add(refresh);
+        menu.Items.Add(settings);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(quit);
+        var anchor = settingsWindow?.Content as FrameworkElement;
+        if (anchor is not null) menu.ShowAt(anchor);
     }
 
     public void ShowSettings()
@@ -88,7 +151,7 @@ public partial class App : Application
     public void Quit()
     {
         model?.Dispose();
-        if (bar is not null) bar.Close();
+        pill?.Dispose();
         Exit();
     }
 }
