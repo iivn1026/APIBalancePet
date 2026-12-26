@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Composition.SystemBackdrops;
 using WinRT.Interop;
 
 namespace ApiBalancePet;
@@ -57,7 +56,6 @@ public sealed partial class BarWindow : Window
         App.Log("bar: hwnd ok");
         ConfigureNativeWindow();
         App.Log("bar: native style ok");
-        MakeWindowTransparent();
         subclass = Subclass;
         SetWindowSubclass(hwnd, subclass, 1, 0);
         var work = PrimaryWorkArea();
@@ -116,21 +114,6 @@ public sealed partial class BarWindow : Window
         var color = DwmColor();
         if (color >= 0)
             DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref color, sizeof(int));
-    }
-
-    /// The window itself must not paint: WinUI's backdrop is white and shows as a rectangle
-    /// around the rounded pill. A transparent brush on the window is what removes it.
-    private void MakeWindowTransparent()
-    {
-        try
-        {
-            SystemBackdrop = new TransparentBackdrop();
-            App.Log("bar: transparent backdrop set");
-        }
-        catch (Exception error)
-        {
-            App.Log("bar: transparent backdrop failed: " + error.Message);
-        }
     }
 
     // MARK: Content
