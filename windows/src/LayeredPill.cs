@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace ApiBalancePet;
@@ -25,6 +26,7 @@ public sealed class LayeredPill
     private const uint WmLButtonDown = 0x0201;
     private const uint WmLButtonUp = 0x0202;
     private const uint WmRButtonUp = 0x0205;
+    private const uint WmTimer = 0x0113;
     private const int HtCaption = 2;
     private const int HtClient = 1;
     private const int WmNcHitTest = 0x0084;
@@ -77,14 +79,21 @@ public sealed class LayeredPill
     private volatile int targetX = int.MinValue;
     private volatile int targetY = int.MinValue;
 
+    /// <summary>Target position, applied by the window thread on its next drained item.</summary>
+    private readonly ConcurrentQueue<Action> work = new();
+
     /// <summary>
-    /// Threaded messages posted before the window exists are dropped by Windows, so the target
-    /// position lives in fields and the window thread picks it up on its first paint.
+    /// Queues drawing work on the window thread. Windows drops threaded messages posted before
+    /// that thread has created its message queue, so a queue drained by a 15 ms timer is used.
     /// </summary>
     private void Apply()
     {
-        if (threadId == 0 || hwnd == 0) return;
-        PostThreadMessage(threadId, WmRender, 0, 0);
+        if (threadId == 0) return;
+        work.Enqueue(() =>
+        {
+            try { Place(); }
+            catch (Exception error) { App.Log("pill: place failed: " + error); }
+        });
     }
 
     private void Run()
@@ -107,8 +116,15 @@ public sealed class LayeredPill
         font = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         App.Log($"pill: font={font}");
         ready.Set();
+        SetTimer(hwnd, 1, 15, 0);
+        Place();
         while (GetMessageW(out var message, 0, 0, 0) > 0)
         {
+            if (message.message == WmTimer)
+            {
+                while (work.TryDequeue(out var action)) action();
+                continue;
+            }
             TranslateMessage(ref message);
             DispatchMessageW(ref message);
         }
@@ -330,6 +346,7 @@ public sealed class LayeredPill
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] private static extern nint GetModuleHandle(string? name);
     [DllImport("user32.dll", EntryPoint = "LoadCursorW")] private static extern nint LoadCursor(nint instance, int name);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
