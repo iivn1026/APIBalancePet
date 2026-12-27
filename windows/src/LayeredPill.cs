@@ -149,9 +149,8 @@ public sealed class LayeredPill
     }
 
     /// <summary>
-    /// Paints the pill and only then shows it (or shows the new pixels) on screen. UpdateLayeredWindow with a
-    /// position both sets the window's place and replaces its whole surface in one step, so there is never a
-    /// visible window with nothing drawn in it.
+    /// Paints the pill into a fresh surface and positions it with UpdateLayeredWindow. One call sets the
+    /// window's place, size and content together, so the pixels on screen are never stale.
     /// </summary>
     private void Present(int x, int y)
     {
@@ -160,12 +159,12 @@ public sealed class LayeredPill
         var memory = CreateCompatibleDC(screen);
         var surface = CreateSurface(memory, width, Height);
         var previous = SelectObject(memory, surface);
-        PaintInto(memory);
+        PaintInto(memory, width);
         var size = new Point(width, Height);
         var source = new Point();
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
-        // Pass the destination point rather than IntPtr.Zero: zero would make the window jump to the top-left.
+        // A real destination point: IntPtr.Zero would make the window jump to the top-left of the screen.
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
         if (!ok) App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error() + " at " + x + "," + y);
         SelectObject(memory, previous);
@@ -175,23 +174,13 @@ public sealed class LayeredPill
         if (!ok) return;
         if (!shown)
         {
-            // ShowWindow with SW_SHOWNOACTIVATE alone did not make the pill appear on a desktop that Explorer
-            // had already drawn (the window reported visible=True, stayed first in z-order, accepted clicks,
-            // yet nothing was painted until something forced the desktop to composite it again). The reliable
-            // sequence is: show, then toggle topmost so the window is re-inserted at the top of the z-order,
-            // which makes the desktop redraw it. Both steps are skipped if already topmost at the top.
+            // A created window is hidden; this makes it visible in the topmost band. SW_SHOWNOACTIVATE (4)
+            // leaves whatever the user is working with in the foreground.
             ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
-                0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040 /* NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | SHOWWINDOW */);
-            // NOTOPMOST then TOPMOST moves the window to the very top of the topmost band above any other
-            // topmost window (shell, overlays). Note NOZORDER here: it must not be set, or nothing moves.
-            SetWindowPos(hwnd, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
-            SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+                SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoActivate | 0x0040 /* SHOWWINDOW */);
             shown = true;
-            // EXPERIMENT: after the window is shown, try the DIB again and a plain CompatibleBitmap surface.
-            PresentAgain(x, y);
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
-            DumpTopmost("first show");
         }
         placed = true;
         if (!paintedOnce)
@@ -202,38 +191,33 @@ public sealed class LayeredPill
     }
 
     /// <summary>
-    /// EXPERIMENT: after the window is shown, present (1) our own DIB through the normal path and (2) an
-    /// independently built 32-bit premultiplied capsule DIB, exactly like the external probe that displayed
-    /// blue/orange correctly. If (2) shows but (1) does not, the difference lies in our surface; if neither
-    /// shows, calling update in-app right after show is the issue.
+    /// Repaints the pill's own pixels on its existing size and position. Used when the desktop replaces what
+    /// is on screen (Explorer restart, unlock, display change) without the window ever moving, so Present
+    /// would skip it as "already placed".
     /// </summary>
-    private void PresentAgain(int x, int y)
+    private void RepaintInPlace()
     {
-        // EXPERIMENT: try the same present but with the window's own DC (GetDC(hwnd)) and with a fresh surface,
-        // then once more with GetDC(0). Log foreground to see whether foreground state matters.
-        App.Log($"pill: present probe start fg=" + GetForegroundWindow() + " self=" + hwnd + " visible=" + IsWindowVisible(hwnd));
-        PresentVia(x, y, GetDC(hwnd), "window DC", hwnd);
-        Thread.Sleep(150);
-        PresentVia(x, y, GetDC(0), "screen DC", 0);
-    }
-
-    private void PresentVia(int x, int y, nint screen, string label, nint dcOwner)
-    {
+        if (!shown || surfaceHwndSize == 0) return;
+        var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
-        var surface = CreateSurface(memory, width, Height);
+        var surface = CreateSurface(memory, surfaceHwndSize, Height);
         var previous = SelectObject(memory, surface);
-        PaintInto(memory);
-        var size = new Point(width, Height);
+        PaintInto(memory, surfaceHwndSize);
+        var size = new Point(surfaceHwndSize, Height);
         var source = new Point();
-        var destination = new Point(x, y);
+        var destination = new Point(surfaceHwndX, surfaceHwndY);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: present via {label} ok={ok} err={Marshal.GetLastWin32Error()} fg=" + GetForegroundWindow() + " self=" + hwnd);
+        App.Log($"pill: repainted {surfaceHwndSize}x{Height} at {surfaceHwndX},{surfaceHwndY} ok={ok} err={ok ? 0 : Marshal.GetLastWin32Error()}");
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
-        ReleaseDC(dcOwner, screen);
+        ReleaseDC(0, screen);
     }
+
+    private int surfaceHwndSize;
+    private int surfaceHwndX;
+    private int surfaceHwndY;
 
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
@@ -260,8 +244,9 @@ public sealed class LayeredPill
         return dib;
     }
 
-    private void PaintInto(nint memory)
+    private void PaintInto(nint memory, int paintWidth)
     {
+        width = paintWidth;
         PillText current;
         lock (gate) current = text;
         var background = CreateSolidBrush(Rgb(238, 240, 243));
@@ -517,26 +502,6 @@ public sealed class LayeredPill
         App.Log($"pill: alpha probe topLeft={(int)Marshal.ReadByte(surfaceBits, 3)} padding={Read(5)} centre={Read(width / 2)} rightPad={Read(width - 5)} topRight={(int)Marshal.ReadByte(surfaceBits, width * 4 - 1)}");
     }
 
-    /// <summary>Diagnostic: logs the windows Windows reports at the top of the z-order after the pill is shown.</summary>
-    private void DumpTopmost(string why)
-    {
-        var names = new List<string>();
-        var first = GetWindow(0, 0 /* GW_HWNDFIRST */);
-        var top = GetTopWindow(0);
-        names.Add($"first={first} top={top}");
-        var shown = 0;
-        for (var h = first; h != 0 && shown < 6; h = GetWindow(h, 2 /* GW_HWNDNEXT */))
-        {
-            var name = new System.Text.StringBuilder(64);
-            GetClassNameW(h, name, 64);
-            var fg = GetForegroundWindow() == h ? "(fg)" : "";
-            if ((GetWindowLongW(h, -20) & 8) != 0) { names.Add($"{h}:{name}{fg}"); shown++; }
-        }
-        App.Log($"pill: topmost after {why}: " + string.Join(" ", names));
-    }
-
-    private static int GetAnchor(nint h) => h == 0 ? 0 : 1;
-
     private void DrawIcon(nint dc)
     {
         var brush = CreateSolidBrush(Rgb(0x60, 0x64, 0x6b));
@@ -607,14 +572,12 @@ public sealed class LayeredPill
                 targetY = y;
                 placed = false;
                 Place();
-                // The window may have been handed to a new desktop; TopMost + visible again is harmless.
-                if (shown) SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | 0x0040 /* SHOWWINDOW */);
             }
             catch (Exception error) { App.Log("pill: restore failed: " + error); }
         });
     }
 
-    /// <summary>Draws the current pixels again at the same place (after the desktop reset the surface).</summary>
+    /// <summary>Draws the current pixels again where the pill already is (the desktop reset its surface).</summary>
     public void Repaint()
     {
         if (threadId == 0 || exiting) return;
@@ -622,19 +585,17 @@ public sealed class LayeredPill
         {
             try
             {
-                placed = false;
-                targetX = GetCurrentWindowLeft();
-                targetY = GetCurrentWindowTop();
-                Place();
-                if (shown) SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate);
-                App.Log("pill: repaint done visible=" + IsWindowVisible(hwnd));
+                if (GetWindowRect(hwnd, out var rect))
+                {
+                    surfaceHwndSize = rect.Right - rect.Left;
+                    surfaceHwndX = rect.Left;
+                    surfaceHwndY = rect.Top;
+                }
+                RepaintInPlace();
             }
             catch (Exception error) { App.Log("pill: repaint failed: " + error); }
         });
     }
-
-    private int GetCurrentWindowLeft() { GetWindowRect(hwnd, out var r); return r.Left; }
-    private int GetCurrentWindowTop() { GetWindowRect(hwnd, out var r); return r.Top; }
 
     /// <summary>
     /// Called after Render changed the text width. A widened pill keeps its left edge and is pulled back only
@@ -699,11 +660,6 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
-    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
-    [DllImport("user32.dll")] private static extern nint GetTopWindow(nint hwnd);
-    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
