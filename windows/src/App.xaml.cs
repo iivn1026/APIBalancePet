@@ -68,8 +68,8 @@ public partial class App : Application
         model = new AppModel(preview);
         Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
-        // Installed now, before any window exists, so a display or session event is never missed; it
-        // fires for any attached screen, not only the primary.
+        // Installed now, before any window exists, so a display change is not missed. This event follows the
+        // primary screen; changes on other screens are covered by WM_DISPLAYCHANGE in LayeredPill.
         Microsoft.UI.Windowing.DisplayArea.Primary.Changed += (_, _) => dispatcher.TryEnqueue(OnDisplayChanged);
         pill = new LayeredPill();
         // Left click opens the balance panel; right click shows the same items as a Win32 popup menu.
@@ -182,8 +182,8 @@ public partial class App : Application
         AppendMenuW(menu, 2 /* MF_SEPARATOR */, 0, null);
         AppendMenuW(menu, 0, QuitCommand, "退出");
         GetCursorPos(out var at);
-        // The owner being foreground lets the menu close when the user clicks elsewhere, like a tray menu.
-        SetForegroundWindow(pillHwndForMenu);
+        // The owner window (the pill) made itself foreground on the right-click before handing over, which is
+        // what lets the menu close when the user clicks elsewhere, as a tray menu does.
         var picked = TrackPopupMenuEx(menu, 0x0100 /* TPM_RETURNCMD */ | 0x0080 /* TPM_NONOTIFY */, at.X, at.Y, pillHwndForMenu, 0);
         PostMessageW(pillHwndForMenu, 0 /* WM_NULL */, 0, 0);
         DestroyMenu(menu);
@@ -254,9 +254,6 @@ public partial class App : Application
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(nint hwnd);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);

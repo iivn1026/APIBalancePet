@@ -164,8 +164,8 @@ public class AmountTextTests
     [Fact]
     public void AmountFormattingGroupsThousandsForThePopup()
     {
-        // MenuBar formatting is what the popup uses, so it does group; the pill's label therefore does
-        // not go through it (see PillLabelTests.LargeAmountsUseTwoDecimalsWithoutGroupingSoTheyFitTheWidth).
+        // MenuBar formatting is what the popup uses, so it does group; PillLabel.FormatAmount applies the
+        // same grouping for the pill label and PillText.Width budgets for the commas.
         Assert.Equal("1,234.50", AmountText.Format(1234.5m));
         Assert.Equal("24.84", AmountText.Format(24.84m));
         Assert.Equal("0.0001", AmountText.Format(0.0001m));

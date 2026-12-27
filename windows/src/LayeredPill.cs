@@ -31,7 +31,6 @@ public sealed class LayeredPill
     private const uint WmSettingChange = 0x001A;
     private const uint WmDisplayChange = 0x007E;
     private const uint WmTimer = 0x0113;
-    private const int HtCaption = 2;
     private const int WmNcHitTest = 0x0084;
 
     private const int Height = 34;
@@ -221,10 +220,10 @@ public sealed class LayeredPill
 
     private void PaintInto(nint memory)
     {
-        FillTransparentRegion(memory);
-    {
         PillText current;
         lock (gate) current = text;
+        // First make the inside of the rounded outline opaque (alpha 255), then draw the colours over it.
+        FillTransparentRegion(memory);
         var background = CreateSolidBrush(Rgb(238, 240, 243));
         var border = CreatePen(0, 1, Rgb(206, 211, 218));
         var oldBrush = SelectObject(memory, background);
@@ -260,8 +259,6 @@ public sealed class LayeredPill
     {
         switch (message)
         {
-            case WmNcHitTest:
-                return HtCaption; // lets the user drag the pill by its body
             case WmLButtonDown:
                 dragging = false;
                 dragFrom = default;
@@ -270,14 +267,18 @@ public sealed class LayeredPill
                 SetCapture(hwnd);
                 return 0;
             case WmMouseMove:
-            case WmLButtonUp:
-                return OnMouseButton(wParam, message == WmLButtonUp);
+                return OnMouseButton(wParam, false);
             case WmCaptureChanged:
                 if (dragging) FinishDrag();
                 return 0;
             case WmRButtonUp:
+                // The popup menu is owned by this window, so it must be the foreground window for the menu to
+                // appear and to dismiss on an outside click. Only this thread may make its window foreground.
+                SetForegroundWindow(hwnd);
                 RightClicked?.Invoke();
                 return 0;
+            case WmLButtonUp:
+                return OnMouseButton(wParam, true);
             case WmDisplayChange:
             case WmSettingChange:
                 // Both arrive for any window; only act when the screen layout actually differs.
@@ -359,7 +360,12 @@ public sealed class LayeredPill
         var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
         if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
         SetWindowPos(hwnd, 0, rect.Left, rect.Top, width, Height, SwpNoActivate | SwpNoZOrder);
-        Moved?.Invoke(rect.Left, rect.Top);
+        targetX = rect.Left;
+        targetY = rect.Top;
+        // The app handles Moved on its UI thread; calling it later keeps the popup-menu modal loop from
+        // re-entering this window's message loop while the button is still captured.
+        var moved = Moved;
+        if (moved is not null) ThreadPool.QueueUserWorkItem(_ => moved(rect.Left, rect.Top));
     }
 
     /// <summary>Clamps rect into the work area, keeping its size.</summary>
@@ -504,6 +510,7 @@ public sealed class LayeredPill
     /// <summary>Re-applies a corrected placement (display or taskbar change) on the window thread.</summary>
     public void Restore(int x, int y)
     {
+        if (threadId == 0 || exiting) return;
         work.Enqueue(() =>
         {
             try
@@ -522,6 +529,7 @@ public sealed class LayeredPill
     /// <summary>Draws the current pixels again at the same place (after the desktop reset the surface).</summary>
     public void Repaint()
     {
+        if (threadId == 0 || exiting) return;
         work.Enqueue(() =>
         {
             try
@@ -590,6 +598,7 @@ public sealed class LayeredPill
     [DllImport("user32.dll", EntryPoint = "LoadCursorW")] private static extern nint LoadCursor(nint instance, int name);
     [DllImport("user32.dll", EntryPoint = "GetWindowRect", SetLastError = true)] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "ShowWindow")] private static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint SetCapture(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern nint GetCapture();

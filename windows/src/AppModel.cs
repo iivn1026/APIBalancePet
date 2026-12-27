@@ -216,6 +216,9 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     public void Save(AppSettings next)
     {
         if (preview) return;
+        // The settings dialog edits a copy taken when it opened; a drag while it was open already saved a newer
+        // position, which must not be overwritten with the older copy.
+        next.Bar = settings.Bar;
         store.Save(next);
         settings = next;
         RebuildStates();
