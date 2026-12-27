@@ -208,7 +208,8 @@ public sealed class LayeredPill
         var destination = new Point(surfaceHwndX, surfaceHwndY);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: repainted {surfaceHwndSize}x{Height} at {surfaceHwndX},{surfaceHwndY} ok={ok} err={ok ? 0 : Marshal.GetLastWin32Error()}");
+        var error = ok ? 0 : Marshal.GetLastWin32Error();
+        App.Log($"pill: repainted {surfaceHwndSize}x{Height} at {surfaceHwndX},{surfaceHwndY} ok={ok} err={error}");
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
