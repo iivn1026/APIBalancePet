@@ -611,7 +611,8 @@ public sealed class LayeredPill
     [DllImport("gdi32.dll")] private static extern int DeleteDC(nint dc);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
     [DllImport("gdi32.dll")] private static extern nint CreateDIBSection(nint dc, ref BitmapInfoHeader header, uint usage, out IntPtr bits, nint section, uint offset);
-    [DllImport("gdi32.dll")] private static extern bool AlphaBlend(nint dst, int dx, int dy, int dw, int dh, nint src, int sx, int sy, int sw, int sh, ref BlendFunction blend);
+    // AlphaBlend lives in Msimg32.dll, not gdi32.
+    [DllImport("msimg32.dll", SetLastError = true)] private static extern bool AlphaBlend(nint dst, int dx, int dy, int dw, int dh, nint src, int sx, int sy, int sw, int sh, ref BlendFunction blend);
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
