@@ -220,8 +220,6 @@ public sealed class LayeredPill
     {
         PillText current;
         lock (gate) current = text;
-        // First make the inside of the rounded outline opaque (alpha 255), then draw the colours over it.
-        FillTransparentRegion(memory);
         var background = CreateSolidBrush(Rgb(238, 240, 243));
         var border = CreatePen(0, 1, Rgb(206, 211, 218));
         var oldBrush = SelectObject(memory, background);
@@ -236,6 +234,13 @@ public sealed class LayeredPill
         DrawLabel(memory, current);
         if (current.Busy) DrawBusy(memory);
         if (current.Error) DrawWarning(memory);
+        // Colours are complete; mark them opaque inside the outline.
+        SetOpaqueAlpha();
+        if (!alphaLogged)
+        {
+            alphaLogged = true;
+            LogAlpha();
+        }
     }
 
     private static nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam)
@@ -425,51 +430,47 @@ public sealed class LayeredPill
         SurfaceChanged?.Invoke();
     }
 
-    /// <summary>Sets the alpha byte to 255 for every pixel inside the pill's rounded outline.</summary>
-    private void FillTransparentRegion(nint memory)
+    /// <summary>
+    /// GDI fills (RoundRect, DrawText) write colour only and leave the alpha byte of a DIB as it was: zero
+    /// from creation. This walks the pixels once and sets alpha to 255 for every pixel inside the pill's
+    /// rounded outline (the icon and label lie inside it), leaving the corners and the outside at 0 so
+    /// UpdateLayeredWindow composites them away.
+    /// </summary>
+    private void SetOpaqueAlpha()
     {
-        var layer = CreateCompatibleDC(memory);
-        var region = CreateCompatibleBitmap(memory, width, Height);
-        var old = SelectObject(layer, region);
-        // A solid brush at 0xFF000000 is "opaque" (alpha 255). The region is a 32-bit DDB that cannot hold
-        // alpha, so the alpha comes from the brush when the source is the DC it is selected into.
-        var white = CreateSolidBrush(unchecked((int)0xFF000000));
-        var oldBrush = SelectObject(layer, white);
-        var oldPen = SelectObject(layer, GetStockObject(8 /* NULL_PEN */));
-        var painted = RoundRect(layer, 0, 0, width, Height, Radius * 2, Radius * 2);
-        var roundError = Marshal.GetLastWin32Error();
-        SelectObject(layer, oldBrush);
-        SelectObject(layer, oldPen);
-        DeleteObject(white);
-        // AC_SRC_ALPHA (1) takes the source's per-pixel alpha straight from the 32-bit brush: 255 inside the
-        // outline, 0 outside it. This is the documented way to produce a per-pixel alpha mask with GDI.
-        var blend = new BlendFunction { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-        var blended = AlphaBlend(memory, 0, 0, width, Height, layer, 0, 0, width, Height, ref blend);
-        if (!blended) App.Log($"pill: AlphaBlend failed {Marshal.GetLastWin32Error()} (round={painted} roundError={roundError})");
-        if (!alphaLogged)
+        if (surfaceBits == 0) return;
+        var pixels = new byte[width * Height * 4];
+        Marshal.Copy(surfaceBits, pixels, 0, pixels.Length);
+        // One test per pixel centre against the rounded rectangle: full inside the straight bands, and
+        // within Radius of the corner centre in the four corner squares.
+        const int r = Radius;
+        for (var y = 0; y < Height; y++)
         {
-            alphaLogged = true;
-            LogAlpha(surfaceBits, blended);
+            var cy = y + 0.5 < r ? r : y + 0.5 > Height - r ? Height - r : y + 0.5;
+            var dy = y + 0.5 - cy;
+            for (var x = 0; x < width; x++)
+            {
+                var cx = x + 0.5 < r ? r : x + 0.5 > width - r ? width - r : x + 0.5;
+                var dx = x + 0.5 - cx;
+                if (dx * dx + dy * dy <= (double)r * r) pixels[(y * width + x) * 4 + 3] = 255;
+            }
         }
-        SelectObject(layer, old);
-        DeleteObject(region);
-        DeleteDC(layer);
+        Marshal.Copy(pixels, 0, surfaceBits, pixels.Length);
     }
 
     private bool alphaLogged;
 
     /// <summary>
     /// Logs the alpha bytes of a few key pixels once, so a wrong mask shows up in crash.log even without a
-    /// screenshot: corner should be 0 (transparent), edge-padding and centre 255 (opaque).
+    /// screenshot: the corner should be 0 (transparent), padding and centre 255 (opaque).
     /// </summary>
-    private void LogAlpha(nint dibBits, bool blended)
+    private void LogAlpha()
     {
-        if (dibBits == 0) { App.Log($"pill: alpha probe blended={blended} no dib bits"); return; }
-        // Bytes at offset 3 of each BGRA pixel are its alpha. Middle row: left padding, centre, right padding.
+        if (surfaceBits == 0) { App.Log("pill: alpha probe no dib bits"); return; }
+        // Byte 3 of each BGRA pixel is its alpha. Middle row: left padding, centre, right padding.
         var row = Height / 2 * width * 4;
-        byte Read(int x) => Marshal.ReadByte(dibBits, row + x * 4 + 3);
-        var alpha = Read;
-        App.Log($"pill: alpha probe blended={blended} topLeft={(int)Marshal.ReadByte(dibBits, 3)} padding={alpha(5)} centre={alpha(width / 2)} rightPad={alpha(width - 5)} topRight={(int)Marshal.ReadByte(dibBits, width * 4 - 1)}");
+        byte Read(int x) => Marshal.ReadByte(surfaceBits, row + x * 4 + 3);
+        App.Log($"pill: alpha probe topLeft={(int)Marshal.ReadByte(surfaceBits, 3)} padding={Read(5)} centre={Read(width / 2)} rightPad={Read(width - 5)} topRight={(int)Marshal.ReadByte(surfaceBits, width * 4 - 1)}");
     }
 
     private void DrawIcon(nint dc)
@@ -638,8 +639,6 @@ public sealed class LayeredPill
     [DllImport("gdi32.dll")] private static extern int DeleteDC(nint dc);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
     [DllImport("gdi32.dll")] private static extern nint CreateDIBSection(nint dc, ref BitmapInfoHeader header, uint usage, out IntPtr bits, nint section, uint offset);
-    // AlphaBlend lives in Msimg32.dll, not gdi32.
-    [DllImport("msimg32.dll", SetLastError = true)] private static extern bool AlphaBlend(nint dst, int dx, int dy, int dw, int dh, nint src, int sx, int sy, int sw, int sh, ref BlendFunction blend);
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
@@ -667,5 +666,4 @@ public sealed class LayeredPill
         public int Compression, SizeImage, XPelsPerMeter, YPelsPerMeter, ClrUsed, ClrImportant;
     }
 
-    private struct BlendFunction { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
 }
