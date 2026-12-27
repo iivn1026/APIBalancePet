@@ -246,7 +246,7 @@ public sealed class LayeredPill
         if (pill is null || pill.hwnd != hwnd) return DefWindowProcW(hwnd, message, wParam, lParam);
         try
         {
-            return pill.Handle(hwnd, message, wParam, lParam);
+            return pill.OnMessage(hwnd, message, wParam, lParam);
         }
         catch (Exception error)
         {
@@ -255,7 +255,7 @@ public sealed class LayeredPill
         }
     }
 
-    private nint Handle(nint hwnd, uint message, nint wParam, nint lParam)
+    private nint OnMessage(nint hwnd, uint message, nint wParam, nint lParam)
     {
         switch (message)
         {
