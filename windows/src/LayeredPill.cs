@@ -141,6 +141,11 @@ public sealed class LayeredPill
             {
                 while (work.TryDequeue(out var action)) action();
                 DrainLayout();
+                if (pendingPresentX != int.MinValue && presentAttempts < 6)
+                {
+                    presentAttempts++;
+                    PresentNow(pendingPresentX, pendingPresentY);
+                }
                 continue;
             }
             TranslateMessage(ref message);
@@ -188,9 +193,8 @@ public sealed class LayeredPill
             SetWindowPos(hwnd, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             shown = true;
-            // EXPERIMENT: after the window is shown, present the same bitmap a second time through a fresh
-            // memory DC. (Earlier: the first ULW before showing did not become visible; a ULW issued later
-            // on the shown window did.)
+            // EXPERIMENT: after the window is shown, present the same bitmap again, then on a few timer ticks.
+            presentAttempts = 1;
             PresentAgain(x, y);
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
             DumpTopmost("first show");
@@ -206,13 +210,21 @@ public sealed class LayeredPill
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
 
-    /// <summary>
-    /// Draws the current text into a new DIB and hands it to the window after it is on screen. Passing a fixed
-    /// opaque colour instead of the DIB would prove whether the bitmap or the call is at fault; here the same
-    /// path is used with a call made from the message loop's own thread once per timer tick after the window
-    /// was shown.
-    /// </summary>
+    /// <summary>EXPERIMENT: present the same surface from inside the timer tick after the window is shown.</summary>
     private void PresentAgain(int x, int y)
+    {
+        // Do the presentation once at show time and then once more on each of the next few timer ticks; the
+        // outside probe showed a later ULW call does make the surface visible, so timing may matter.
+        pendingPresentX = x;
+        pendingPresentY = y;
+        PresentNow(x, y);
+    }
+
+    private volatile int pendingPresentX = int.MinValue;
+    private volatile int pendingPresentY = int.MinValue;
+    private int presentAttempts;
+
+    private void PresentNow(int x, int y)
     {
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
@@ -224,20 +236,7 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()} srcBits={(surfaceBits != 0)}");
-        // Control: a plain opaque surface via the same call, to see whether colour is the issue.
-        var colour = CreateSolidBrush(Rgb(0, 255, 0));
-        var cdc = CreateCompatibleDC(screen);
-        var cbmp = CreateCompatibleBitmap(screen, width, Height);
-        var cold = SelectObject(cdc, cbmp);
-        var rc = new Rect { Left = 0, Top = 0, Right = width, Bottom = Height };
-        FillRect(cdc, ref rc, colour);
-        var okc = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, cdc, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: control ULW green ok={okc} err={Marshal.GetLastWin32Error()}");
-        SelectObject(cdc, cold); DeleteObject(cbmp); DeleteDC(cdc); DeleteObject(colour);
-        // Put the pill back so the user never sees the probe colour.
-        System.Threading.Thread.Sleep(150);
-        UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        App.Log($"pill: present attempt {presentAttempts} ok={ok} err={Marshal.GetLastWin32Error()} visible={IsWindowVisible(hwnd)}");
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
@@ -718,7 +717,7 @@ public sealed class LayeredPill
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
     [DllImport("gdi32.dll")] private static extern nint CreatePen(int style, int width, int color);
-    [DllImport("gdi32.dll")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
+    [DllImport("user32.dll")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
     [DllImport("gdi32.dll")] private static extern bool RoundRect(nint dc, int l, int t, int r, int b, int w, int h);
     [DllImport("gdi32.dll")] private static extern bool Ellipse(nint dc, int l, int t, int r, int b);
     [DllImport("gdi32.dll")] private static extern nint GetStockObject(int index);
