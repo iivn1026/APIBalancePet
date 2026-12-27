@@ -219,7 +219,14 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()}");
+        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()} srcBits={(surfaceBits != 0)} sameSurface={surface == surface} anchor={GetAnchor(hwnd)}");
+        // If the bitmap is fine, the compositor is rejecting the call; try again through a message-loop-anchored call.
+        System.Threading.Thread.Sleep(50);
+        var ok2 = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        App.Log($"pill: third ULW after 50ms ok={ok2} err={Marshal.GetLastWin32Error()}");
+        // Re-create the whole surface via UpdateLayeredWindow on the foreground/hidden state: test with ShowWindow hide+show after ULW succeeds.
+        ShowWindow(hwnd, 0); ShowWindow(hwnd, 5);
+        SetWindowPos(hwnd, -1, 0,0,0,0, 0x0001|0x0002|0x0004|0x0010|0x0040);
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
@@ -522,6 +529,8 @@ public sealed class LayeredPill
         }
         App.Log($"pill: topmost after {why}: " + string.Join(" ", names));
     }
+
+    private static int GetAnchor(nint h) => h == 0 ? 0 : 1;
 
     private void DrawIcon(nint dc)
     {
