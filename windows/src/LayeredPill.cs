@@ -206,7 +206,12 @@ public sealed class LayeredPill
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
 
-    /// <summary>Draws the current text into a new DIB and hands it to a window that is already visible.</summary>
+    /// <summary>
+    /// Draws the current text into a new DIB and hands it to the window after it is on screen. Passing a fixed
+    /// opaque colour instead of the DIB would prove whether the bitmap or the call is at fault; here the same
+    /// path is used with a call made from the message loop's own thread once per timer tick after the window
+    /// was shown.
+    /// </summary>
     private void PresentAgain(int x, int y)
     {
         var screen = GetDC(0);
@@ -219,14 +224,20 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()} srcBits={(surfaceBits != 0)} sameSurface={surface == surface} anchor={GetAnchor(hwnd)}");
-        // If the bitmap is fine, the compositor is rejecting the call; try again through a message-loop-anchored call.
-        System.Threading.Thread.Sleep(50);
-        var ok2 = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: third ULW after 50ms ok={ok2} err={Marshal.GetLastWin32Error()}");
-        // Re-create the whole surface via UpdateLayeredWindow on the foreground/hidden state: test with ShowWindow hide+show after ULW succeeds.
-        ShowWindow(hwnd, 0); ShowWindow(hwnd, 5);
-        SetWindowPos(hwnd, -1, 0,0,0,0, 0x0001|0x0002|0x0004|0x0010|0x0040);
+        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()} srcBits={(surfaceBits != 0)}");
+        // Control: a plain opaque surface via the same call, to see whether colour is the issue.
+        var colour = CreateSolidBrush(Rgb(0, 255, 0));
+        var cdc = CreateCompatibleDC(screen);
+        var cbmp = CreateCompatibleBitmap(screen, width, Height);
+        var cold = SelectObject(cdc, cbmp);
+        var rc = new Rect { Left = 0, Top = 0, Right = width, Bottom = Height };
+        FillRect(cdc, ref rc, colour);
+        var okc = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, cdc, ref source, 0, ref blend, UlwAlpha);
+        App.Log($"pill: control ULW green ok={okc} err={Marshal.GetLastWin32Error()}");
+        SelectObject(cdc, cold); DeleteObject(cbmp); DeleteDC(cdc); DeleteObject(colour);
+        // Put the pill back so the user never sees the probe colour.
+        System.Threading.Thread.Sleep(150);
+        UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
