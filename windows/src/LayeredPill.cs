@@ -141,19 +141,6 @@ public sealed class LayeredPill
             {
                 while (work.TryDequeue(out var action)) action();
                 DrainLayout();
-                if (sampleCenter.X != 0 && probeTicks < 30)
-                {
-                    probeTicks++;
-                    if (probeTicks is 1 or 5 or 15 or 30)
-                    {
-                        App.Log($"pill: probe tick {probeTicks} screen={ScreenPixel(sampleCenter.X, sampleCenter.Y)} visible={IsWindowVisible(hwnd)}");
-                        if (probeTicks == 30)
-                        {
-                            // re-present from inside a later timer tick and see whether the screen then shows it
-                            PresentAt(surfaceHwndX == 0 ? targetX : surfaceHwndX, targetY, width, "late timer present");
-                        }
-                    }
-                }
                 continue;
             }
             TranslateMessage(ref message);
@@ -176,7 +163,7 @@ public sealed class LayeredPill
         var size = new Point(width, Height);
         var source = new Point();
         var destination = new Point(x, y);
-        var blend = new Blend { Opacity = 255 };
+        var blend = new Blend { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
         // A real destination point: IntPtr.Zero would make the window jump to the top-left of the screen.
         var ok = UpdateLayeredWindow(hwnd, 0 /* hdcDst NULL */, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
         if (!ok) App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error() + " at " + x + "," + y);
@@ -194,10 +181,6 @@ public sealed class LayeredPill
                 SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoActivate | 0x0040 /* SHOWWINDOW */);
             shown = true;
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
-            // EXPERIMENT: present once more after the window is on screen (a fresh DIB through a new memory DC).
-            PresentAgainAfterShow(x, y);
-            sampleCenter = new Point(x + width / 2, y + Height / 2);
-            probeTicks = 0;
         }
         placed = true;
         if (!paintedOnce)
@@ -205,12 +188,6 @@ public sealed class LayeredPill
             paintedOnce = true;
             App.Log($"pill: painted {width}x{Height} at {x},{y}");
         }
-    }
-
-    /// <summary>EXPERIMENT: hand a freshly painted surface to a window that is already visible.</summary>
-    private void PresentAgainAfterShow(int x, int y)
-    {
-        PresentAt(x, y, width, "presented after show");
     }
 
     /// <summary>
@@ -235,46 +212,19 @@ public sealed class LayeredPill
         var size = new Point(w, Height);
         var source = new Point();
         var destination = new Point(x, y);
-        var blend = new Blend { Opacity = 255 };
-        // EXPERIMENT: issue the call from a thread-pool thread instead of the pill's own thread. External callers
-        // (other threads/processes) always succeeded; calls from the pill thread return TRUE yet never show.
-        var okChk = UpdateLayeredWindow(hwnd, 0, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        var errChk = okChk ? 0 : Marshal.GetLastWin32Error();
-        App.Log($"pill: {what} {w}x{Height} at {x},{y} ok={okChk} err={errChk}");
-        if (what == "presented after show")
-        {
-            // EXPERIMENT: ask Windows what it thinks of the window and our surface right after the call.
-            var centre = Height / 2 * w * 4 + (w / 2) * 4;
-            var bgr = Marshal.ReadInt32(surfaceBits, centre);
-            var alpha = Marshal.ReadByte(surfaceBits, centre + 3);
-            var ex = GetWindowLongW(hwnd, -20);
-            GetWindowRect(hwnd, out var box);
-            App.Log($"pill: after ULW centerPixel=0x{bgr:X6} alpha={alpha} exStyle=0x{ex:X} vis={IsWindowVisible(hwnd)} rect={box.Left},{box.Top},{box.Right},{box.Bottom}");
-        }
+        var blend = new Blend { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
+        var ok = UpdateLayeredWindow(hwnd, 0 /* hdcDst NULL = default palette, as documented */, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        var error = ok ? 0 : Marshal.GetLastWin32Error();
+        App.Log($"pill: {what} {w}x{Height} at {x},{y} ok={ok} err={error}");
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
         ReleaseDC(0, screen);
     }
 
-
-    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
-
     private int surfaceHwndSize;
     private int surfaceHwndX;
     private int surfaceHwndY;
-    private Point sampleCenter;
-    private int probeTicks;
-
-    /// <summary>Reads the colour currently on the screen at (x, y) from this process, for the presentation probe.</summary>
-    private static string ScreenPixel(int x, int y)
-    {
-        var dc = GetDC(0);
-        var colour = GetPixel(dc, x, y);
-        ReleaseDC(0, dc);
-        if (colour == 0xFFFFFFFF) return "none";
-        return $"{colour & 0xFF},{(colour >> 8) & 0xFF},{(colour >> 16) & 0xFF}";
-    }
 
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
@@ -675,7 +625,8 @@ public sealed class LayeredPill
 
     private struct Point { public int X, Y; public Point(int x, int y) { X = x; Y = y; } }
     internal struct Rect { public int Left, Top, Right, Bottom; }
-    private struct Blend { public byte Opacity, BlendFlags, AlphaFormat, Unused; }
+    /// <summary>Win32 BLENDFUNCTION, in order: BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat.</summary>
+    private struct Blend { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
     internal struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
     private struct Msg { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public Point pt; }
 
@@ -722,7 +673,6 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
-    [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] private static extern int DeleteDC(nint dc);
