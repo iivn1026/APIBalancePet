@@ -187,12 +187,11 @@ public sealed class LayeredPill
             // topmost window (shell, overlays). Note NOZORDER here: it must not be set, or nothing moves.
             SetWindowPos(hwnd, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
-            // EXPERIMENT: hide and show again after the first present (the sequence that made the pill appear
-            // when driven from outside the process).
-            ShowWindow(hwnd, 0 /* SW_HIDE */);
-            ShowWindow(hwnd, 5 /* SW_SHOWNOACTIVATE */);
-            SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040);
             shown = true;
+            // EXPERIMENT: after the window is shown, present the same bitmap a second time through a fresh
+            // memory DC. (Earlier: the first ULW before showing did not become visible; a ULW issued later
+            // on the shown window did.)
+            PresentAgain(x, y);
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
             DumpTopmost("first show");
         }
@@ -206,6 +205,26 @@ public sealed class LayeredPill
 
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
+
+    /// <summary>Draws the current text into a new DIB and hands it to a window that is already visible.</summary>
+    private void PresentAgain(int x, int y)
+    {
+        var screen = GetDC(0);
+        var memory = CreateCompatibleDC(screen);
+        var surface = CreateSurface(memory, width, Height);
+        var previous = SelectObject(memory, surface);
+        PaintInto(memory);
+        var size = new Point(width, Height);
+        var source = new Point();
+        var destination = new Point(x, y);
+        var blend = new Blend { Opacity = 255 };
+        var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        App.Log($"pill: second ULW after show ok={ok} err={Marshal.GetLastWin32Error()}");
+        SelectObject(memory, previous);
+        DeleteObject(surface);
+        DeleteDC(memory);
+        ReleaseDC(0, screen);
+    }
 
     /// <summary>
     /// A top-down 32-bit DIB section, which is what UpdateLayeredWindow takes for per-pixel alpha. It is
