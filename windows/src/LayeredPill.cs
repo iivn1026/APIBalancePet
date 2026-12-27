@@ -209,6 +209,13 @@ public sealed class LayeredPill
     /// </summary>
     private void PresentAgain(int x, int y)
     {
+        // Reproduce the external sequence that worked: hide, show (SW_SHOWNOACTIVATE), raise topmost, then ULW.
+        ShowWindow(hwnd, 0);
+        Thread.Sleep(150);
+        ShowWindow(hwnd, 5);
+        Thread.Sleep(100);
+        SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040);
+        Thread.Sleep(100);
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
         var surface = CreateSurface(memory, width, Height);
@@ -219,30 +226,8 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: own DIB ok={ok} err={Marshal.GetLastWin32Error()}");
-        // independent capsule via raw bits
-        var pixels = new byte[width * Height * 4];
-        for (var py = 0; py < Height; py++)
-        {
-            var cy = py + 0.5 < Radius ? Radius : py + 0.5 > Height - Radius ? Height - Radius : py + 0.5;
-            for (var px = 0; px < width; px++)
-            {
-                var cx = px + 0.5 < Radius ? Radius : px + 0.5 > width - Radius ? width - Radius : px + 0.5;
-                var dx = px + 0.5 - cx; var dy = py + 0.5 - cy;
-                if (dx * dx + dy * dy <= (double)Radius * Radius)
-                {
-                    var i = (py * width + px) * 4;
-                    pixels[i] = 255; pixels[i + 1] = 128; pixels[i + 2] = 0; pixels[i + 3] = 255; // orange-blue capsule
-                }
-            }
-        }
-        var capsule = CreateSurface(memory, width, Height);
-        if (surfaceBits != 0) Marshal.Copy(pixels, 0, surfaceBits, pixels.Length);
-        SelectObject(memory, capsule);
-        var ok2 = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: capsule DIB ok={ok2} err={Marshal.GetLastWin32Error()}");
+        App.Log($"pill: after hide/show/top ULW ok={ok} err={Marshal.GetLastWin32Error()}");
         SelectObject(memory, previous);
-        DeleteObject(capsule);
         DeleteObject(surface);
         DeleteDC(memory);
         ReleaseDC(0, screen);
