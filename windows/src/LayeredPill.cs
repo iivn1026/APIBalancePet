@@ -185,9 +185,17 @@ public sealed class LayeredPill
             // toggling WS_EX_LAYERED off and on makes Windows re-attach the surface that was painted before the
             // window was first shown (without this, the first present is accepted but never composited).
             var style = GetWindowLongPtr(hwnd, -20);
+            App.Log($"pill: style before toggle=0x{((long)style).ToString("X")} layered={(style & WsExLayered) != 0}");
             SetWindowLongPtr(hwnd, -20, style & ~(nint)WsExLayered);
-            SetWindowLongPtr(hwnd, -20, style | WsExLayered);
-            App.Log($"pill: layered surface reattached");
+            var cleared = GetWindowLongPtr(hwnd, -20);
+            App.Log($"pill: after clear ex=0x{((long)cleared).ToString("X")} err={Marshal.GetLastWin32Error()}");
+            SetWindowLongPtr(hwnd, -20, (style & ~(nint)WsExLayered) | WsExLayered);
+            var restored = GetWindowLongPtr(hwnd, -20);
+            App.Log($"pill: after restore ex=0x{((long)restored).ToString("X")} err={Marshal.GetLastWin32Error()}");
+            // Re-present now that the layered bit is active again: the surface has to be handed over through
+            // UpdateLayeredWindow *after* the style is (re)set, otherwise the desktop keeps showing the DIB bits
+            // as an opaque bitmap (black corners).
+            PresentViaDib(x, y);
         }
         placed = true;
         if (!paintedOnce)
@@ -195,6 +203,27 @@ public sealed class LayeredPill
             paintedOnce = true;
             App.Log($"pill: painted {width}x{Height} at {x},{y}");
         }
+    }
+
+    /// <summary>Hands the painted DIB to the window through UpdateLayeredWindow with per-pixel alpha.</summary>
+    private void PresentViaDib(int x, int y)
+    {
+        var screen = GetDC(0);
+        var memory = CreateCompatibleDC(screen);
+        var surface = CreateSurface(memory, width, Height);
+        var previous = SelectObject(memory, surface);
+        PaintInto(memory, width);
+        var size = new Point(width, Height);
+        var source = new Point();
+        var destination = new Point(x, y);
+        var blend = new Blend { Opacity = 255 };
+        var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        var error = ok ? 0 : Marshal.GetLastWin32Error();
+        App.Log($"pill: presented after style restore ok={ok} err={error}");
+        SelectObject(memory, previous);
+        DeleteObject(surface);
+        DeleteDC(memory);
+        ReleaseDC(0, screen);
     }
 
     /// <summary>
