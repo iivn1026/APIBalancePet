@@ -175,11 +175,18 @@ public sealed class LayeredPill
         if (!ok) return;
         if (!shown)
         {
-            // TOPMOST re-asserts the z-order and SHOWWINDOW makes the window visible; without it a created
-            // window never appears whatever it paints.
+            // ShowWindow with SW_SHOWNOACTIVATE alone did not make the pill appear on a desktop that Explorer
+            // had already drawn (the window reported visible=True, stayed first in z-order, accepted clicks,
+            // yet nothing was painted until something forced the desktop to composite it again). The reliable
+            // sequence is: show, then toggle topmost so the window is re-inserted at the top of the z-order,
+            // which makes the desktop redraw it. Both steps are skipped if already topmost at the top.
             ShowWindow(hwnd, 5 /* SW_SHOWNOACTIVATE */);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
                 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040 /* NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | SHOWWINDOW */);
+            // NOTOPMOST then TOPMOST moves the window to the very top of the topmost band above any other
+            // topmost window (shell, overlays). Note NOZORDER here: it must not be set, or nothing moves.
+            SetWindowPos(hwnd, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             shown = true;
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
             DumpTopmost("first show");
