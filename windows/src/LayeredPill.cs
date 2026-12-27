@@ -236,14 +236,27 @@ public sealed class LayeredPill
         var source = new Point();
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
-        var ok = UpdateLayeredWindow(hwnd, 0 /* hdcDst NULL = default palette, as documented */, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        var error = ok ? 0 : Marshal.GetLastWin32Error();
-        App.Log($"pill: {what} {w}x{Height} at {x},{y} ok={ok} err={error}");
+        // EXPERIMENT: issue the call from a thread-pool thread instead of the pill's own thread. External callers
+        // (other threads/processes) always succeeded; calls from the pill thread return TRUE yet never show.
+        var handle = hwnd;
+        var dc = memory;
+        var okPool = false;
+        var errorPool = 0;
+        var done = new ManualResetEventSlim(false);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            okPool = UpdateLayeredWindow(handle, 0, ref destination, ref size, dc, ref source, 0, ref blend, UlwAlpha);
+            errorPool = okPool ? 0 : Marshal.GetLastWin32Error();
+            done.Set();
+        });
+        done.Wait(2000);
+        App.Log($"pill: {what} {w}x{Height} at {x},{y} on pool thread ok={okPool} err={errorPool}");
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
         ReleaseDC(0, screen);
     }
+
 
     private int surfaceHwndSize;
     private int surfaceHwndX;
