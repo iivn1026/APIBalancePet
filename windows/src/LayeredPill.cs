@@ -201,9 +201,6 @@ public sealed class LayeredPill
         }
     }
 
-    /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
-    private nint surfaceBits;
-
     /// <summary>
     /// EXPERIMENT: after the window is shown, present our DIB again and also present a plain opaque green
     /// CompatibleBitmap surface (the kind that showed up fine when created by the external probe). The log
@@ -245,6 +242,308 @@ public sealed class LayeredPill
         DeleteDC(memory);
         ReleaseDC(0, screen);
     }
+
+    /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
+    private nint surfaceBits;
+
+    /// <summary>
+    /// A top-down 32-bit DIB section, which is what UpdateLayeredWindow takes for per-pixel alpha. It is
+    /// zeroed, so everything the rounded rectangle does not touch stays fully transparent (alpha 0). GDI text
+    /// and shapes leave alpha at 0, so the region inside the rounded outline is filled with alpha 255
+    /// afterwards; it is the exact same outline, so the corners outside it keep their alpha 0.
+    /// </summary>
+    private nint CreateSurface(nint memory, int w, int h)
+    {
+        var header = new BitmapInfoHeader
+        {
+            Size = Marshal.SizeOf<BitmapInfoHeader>(),
+            Width = w,
+            Height = -h, // top-down
+            Planes = 1,
+            BitCount = 32,
+            Compression = 0,
+        };
+        var dib = CreateDIBSection(memory, ref header, 0 /* DIB_RGB_COLORS */, out surfaceBits, 0, 0);
+        if (dib == 0) App.Log("pill: CreateDIBSection failed " + Marshal.GetLastWin32Error());
+        return dib;
+    }
+
+    private void PaintInto(nint memory)
+    {
+        PillText current;
+        lock (gate) current = text;
+        var background = CreateSolidBrush(Rgb(238, 240, 243));
+        var border = CreatePen(0, 1, Rgb(206, 211, 218));
+        var oldBrush = SelectObject(memory, background);
+        var oldPen = SelectObject(memory, border);
+        RoundRect(memory, 0, 0, width, Height, Radius * 2, Radius * 2);
+        SelectObject(memory, oldBrush);
+        SelectObject(memory, oldPen);
+        DeleteObject(background);
+        DeleteObject(border);
+
+        DrawIcon(memory);
+        DrawLabel(memory, current);
+        if (current.Busy) DrawBusy(memory);
+        if (current.Error) DrawWarning(memory);
+        // Colours are complete; mark them opaque inside the outline.
+        SetOpaqueAlpha();
+        if (!alphaLogged)
+        {
+            alphaLogged = true;
+            LogAlpha();
+        }
+    }
+
+    private static nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam)
+    {
+        var pill = owner;
+        if (pill is null || pill.hwnd != hwnd) return DefWindowProcW(hwnd, message, wParam, lParam);
+        try
+        {
+            return pill.OnMessage(hwnd, message, wParam, lParam);
+        }
+        catch (Exception error)
+        {
+            App.Log("pill: " + message + " failed: " + error);
+            return DefWindowProcW(hwnd, message, wParam, lParam);
+        }
+    }
+
+    private nint OnMessage(nint hwnd, uint message, nint wParam, nint lParam)
+    {
+        switch (message)
+        {
+            case WmLButtonDown:
+                dragging = false;
+                dragFrom = default;
+                GetCursorPos(out dragFrom);
+                GetWindowRect(hwnd, out dragStart);
+                SetCapture(hwnd);
+                return 0;
+            case WmMouseMove:
+                return OnMouseButton(wParam, false);
+            case WmCaptureChanged:
+                if (dragging) FinishDrag();
+                return 0;
+            case WmRButtonUp:
+                // The popup menu is owned by this window, so it must be the foreground window for the menu to
+                // appear and to dismiss on an outside click. Only this thread may make its window foreground.
+                SetForegroundWindow(hwnd);
+                RightClicked?.Invoke();
+                return 0;
+            case WmLButtonUp:
+                return OnMouseButton(wParam, true);
+            case WmDisplayChange:
+            case WmSettingChange:
+                // Both arrive for any window; only act when the screen layout actually differs.
+                CheckLayout();
+                return 0;
+            case WmTaskbarCreated:
+                // Explorer restarted and rebuilt the taskbar: whatever was on screen for us is gone.
+                if (shown) { App.Log("pill: taskbar recreated"); SurfaceChanged?.Invoke(); }
+                return 0;
+            case WmWtsSessionChange:
+                if (wParam == 4 /* WTS_SESSION_UNLOCK */ || wParam == 7 /* WTS_CONSOLE_CONNECT */ || wParam == 8 /* WTS_CONSOLE_DISCONNECT */ || wParam == 11 /* WTS_SESSION_REMOTE_CONNECT */)
+                {
+                    App.Log($"pill: session change {wParam}");
+                    // Same reasoning as the display events: note it now, act once the queue has drained.
+                    layoutEvent = true;
+                }
+                return 0;
+        }
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    private bool dragging;
+    private Point dragFrom;
+    private Rect dragStart;
+
+    /// <summary>
+    /// Button-up and mouse-move arrive with the button state in the low word of wParam; a drag is judged from
+    /// where the pointer is relative to where it went down, and the finished position is taken from the pointer
+    /// delta so the result is exact even when the messages were coalesced.
+    /// </summary>
+    private nint OnMouseButton(nint wParam, bool released)
+    {
+        if (released)
+        {
+            // The pointer position at release is authoritative: Windows may coalesce moves, and the button
+            // bit in wParam of the release message is not reliably set.
+            if (GetCursorPos(out var end)) Track(end);
+            if (dragging) FinishDrag();
+            else Clicked?.Invoke();
+            if (GetCapture() == hwnd) ReleaseCapture();
+            return 0;
+        }
+        if ((wParam & 0x1) == 0) return 0;
+        if (GetCursorPos(out var at)) Track(at);
+        return 0;
+    }
+
+    /// <summary>Follows the held pointer once it has really left the spot where the press began.</summary>
+    private void Track(Point at)
+    {
+        var dx = at.X - dragFrom.X;
+        var dy = at.Y - dragFrom.Y;
+        if (!dragging)
+        {
+            if (Math.Abs(dx) + Math.Abs(dy) < 3) return;
+            dragging = true;
+            App.Log("pill: drag started");
+        }
+        Follow(dragStart.Left + dx, dragStart.Top + dy);
+    }
+
+    /// <summary>Moves the window with the pointer, held inside the work area of the screen it is over.</summary>
+    private void Follow(int x, int y)
+    {
+        var rect = new Rect { Left = x, Top = y, Right = x + width, Bottom = y + Height };
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var monitor = MonitorFromRect(ref rect, 2 /* MONITOR_DEFAULTTONEAREST */);
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
+        if (GetWindowRect(hwnd, out var current) && current.Left == rect.Left && current.Top == rect.Top) return;
+        SetWindowPos(hwnd, 0, rect.Left, rect.Top, 0, 0, SwpNoActivate | SwpNoZOrder | SwpNoSize);
+    }
+
+    /// <summary>A finished drag keeps the window where the pointer left it and tells the app to remember it.</summary>
+    private void FinishDrag()
+    {
+        dragging = false;
+        if (!GetWindowRect(hwnd, out var rect)) return;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
+        SetWindowPos(hwnd, 0, rect.Left, rect.Top, width, Height, SwpNoActivate | SwpNoZOrder);
+        targetX = rect.Left;
+        targetY = rect.Top;
+        // The app handles Moved on its UI thread; calling it later keeps the popup-menu modal loop from
+        // re-entering this window's message loop while the button is still captured.
+        var moved = Moved;
+        if (moved is not null) ThreadPool.QueueUserWorkItem(_ => moved(rect.Left, rect.Top));
+    }
+
+    /// <summary>Clamps rect into the work area, keeping its size.</summary>
+    private static void Fit(ref Rect rect, Rect work)
+    {
+        var w = rect.Right - rect.Left;
+        var h = rect.Bottom - rect.Top;
+        var x = work.Right - work.Left <= w ? work.Left : Math.Clamp(rect.Left, work.Left, work.Right - w);
+        var y = work.Bottom - work.Top <= h ? work.Top : Math.Clamp(rect.Top, work.Top, work.Bottom - h);
+        rect = new Rect { Left = x, Top = y, Right = x + w, Bottom = y + h };
+    }
+
+    private void Place()
+    {
+        PillText current;
+        lock (gate) current = text;
+        width = Math.Clamp(current.Width, 96, 420);
+        if (!placed)
+        {
+            if (targetX == int.MinValue || targetY == int.MinValue || width == 0) return;
+            Present(targetX, targetY);
+            return;
+        }
+        var rect = new Rect();
+        GetWindowRect(hwnd, out rect);
+        rect.Right = rect.Left + width;
+        rect.Bottom = rect.Top + Height;
+        if (slideWidth != 0)
+        {
+            // Only grows into the space to its right; never pulls a pill the user placed back leftwards.
+            width = slideWidth;
+            rect.Right = rect.Left + width;
+            slideWidth = 0;
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
+            if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
+        }
+        Present(rect.Left, rect.Top);
+    }
+
+    /// <summary>
+    /// WM_DISPLAYCHANGE and WM_SETTINGCHANGE are sent to every window, so the window proc only notes them;
+    /// the timer acts on the note once the message queue has drained. Acting inside the handler would move
+    /// and repaint the window in the middle of the system's own desktop re-layout.
+    /// </summary>
+    private bool layoutEvent;
+
+    private void CheckLayout()
+    {
+        if (!shown) return;
+        layoutEvent = true;
+    }
+
+    private void DrainLayout()
+    {
+        if (!layoutEvent) return;
+        layoutEvent = false;
+        App.Log("pill: display settings changed");
+        SurfaceChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// GDI fills (RoundRect, DrawText) write colour only and leave the alpha byte of a DIB as it was: zero
+    /// from creation. This walks the pixels once and sets alpha to 255 for every pixel inside the pill's
+    /// rounded outline (the icon and label lie inside it), leaving the corners and the outside at 0 so
+    /// UpdateLayeredWindow composites them away.
+    /// </summary>
+    private void SetOpaqueAlpha()
+    {
+        if (surfaceBits == 0) return;
+        var pixels = new byte[width * Height * 4];
+        Marshal.Copy(surfaceBits, pixels, 0, pixels.Length);
+        // One test per pixel centre against the rounded rectangle: full inside the straight bands, and
+        // within Radius of the corner centre in the four corner squares.
+        const int r = Radius;
+        for (var y = 0; y < Height; y++)
+        {
+            var cy = y + 0.5 < r ? r : y + 0.5 > Height - r ? Height - r : y + 0.5;
+            var dy = y + 0.5 - cy;
+            for (var x = 0; x < width; x++)
+            {
+                var cx = x + 0.5 < r ? r : x + 0.5 > width - r ? width - r : x + 0.5;
+                var dx = x + 0.5 - cx;
+                if (dx * dx + dy * dy <= (double)r * r) pixels[(y * width + x) * 4 + 3] = 255;
+            }
+        }
+        Marshal.Copy(pixels, 0, surfaceBits, pixels.Length);
+    }
+
+    private bool alphaLogged;
+
+    /// <summary>
+    /// Logs the alpha bytes of a few key pixels once, so a wrong mask shows up in crash.log even without a
+    /// screenshot: the corner should be 0 (transparent), padding and centre 255 (opaque).
+    /// </summary>
+    private void LogAlpha()
+    {
+        if (surfaceBits == 0) { App.Log("pill: alpha probe no dib bits"); return; }
+        // Byte 3 of each BGRA pixel is its alpha. Middle row: left padding, centre, right padding.
+        var row = Height / 2 * width * 4;
+        byte Read(int x) => Marshal.ReadByte(surfaceBits, row + x * 4 + 3);
+        App.Log($"pill: alpha probe topLeft={(int)Marshal.ReadByte(surfaceBits, 3)} padding={Read(5)} centre={Read(width / 2)} rightPad={Read(width - 5)} topRight={(int)Marshal.ReadByte(surfaceBits, width * 4 - 1)}");
+    }
+
+    /// <summary>Diagnostic: logs the windows Windows reports at the top of the z-order after the pill is shown.</summary>
+    private void DumpTopmost(string why)
+    {
+        var names = new List<string>();
+        var first = GetWindow(0, 0 /* GW_HWNDFIRST */);
+        var top = GetTopWindow(0);
+        names.Add($"first={first} top={top}");
+        var shown = 0;
+        for (var h = first; h != 0 && shown < 6; h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+        {
+            var name = new System.Text.StringBuilder(64);
+            GetClassNameW(h, name, 64);
+            var fg = GetForegroundWindow() == h ? "(fg)" : "";
+            if ((GetWindowLongW(h, -20) & 8) != 0) { names.Add($"{h}:{name}{fg}"); shown++; }
+        }
+        App.Log($"pill: topmost after {why}: " + string.Join(" ", names));
+    }
+
+    private static int GetAnchor(nint h) => h == 0 ? 0 : 1;
 
     private void DrawIcon(nint dc)
     {
