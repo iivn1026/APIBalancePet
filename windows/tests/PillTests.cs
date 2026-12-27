@@ -21,8 +21,9 @@ public class PillPlacementTests
     [Fact]
     public void PositionSavedOnABiggerScreenComesBackOntoScreen()
     {
-        // 1510,985 was a fine spot on the bigger desktop; on this one it is past both edges.
-        Assert.Equal((1510, 985), PillPlacement.Resolve(96, H, (1510, 985), Large));
+        // 1510,985 was the spot saved on the bigger desktop. It is past both edges of the smaller one, and
+        // even on the bigger desktop its bottom would hang into the work area's lower edge by one pixel.
+        Assert.Equal((1510, 1018 - H), PillPlacement.Resolve(96, H, (1510, 985), Large));
         var (x, y) = PillPlacement.Resolve(96, H, (1510, 985), Small);
         Assert.Equal(1280 - 96, x);
         Assert.Equal(672 - H, y);
@@ -56,9 +57,9 @@ public class PillPlacementTests
         Assert.Equal((2500, 900), PillPlacement.Resolve(96, H, (2500, 900), both));
         // Dropped on the right-hand monitor while it was attached; now only the primary remains.
         Assert.Equal((1280 - 96, 672 - H), PillPlacement.Resolve(96, H, (2500, 900), Small));
-        // Dropped on a left-hand monitor that is no longer attached.
-        Assert.Equal((0, 985), PillPlacement.Resolve(96, H, (-300, 985), Small));
-        Assert.Equal((0, 985), PillPlacement.Resolve(96, H, (-300, 985), both));
+        // Dropped on a left-hand monitor that is no longer attached: back to the primary's left edge, at the same height.
+        Assert.Equal((0, 500), PillPlacement.Resolve(96, H, (-300, 500), Small));
+        Assert.Equal((0, 500), PillPlacement.Resolve(96, H, (-300, 500), both));
     }
 
     [Fact]
@@ -120,6 +121,21 @@ public class PillLabelTests
     }
 
     [Fact]
+    public void AmountsMatchTheMacMenuBarText()
+    {
+        Assert.Equal("24.84", PillLabel.Amount(24.84m));
+        Assert.Equal("1,234.50", PillLabel.Amount(1234.5m));
+        Assert.Equal("1,234,567.89", PillLabel.Amount(1234567.891m));
+        Assert.Equal("0.00", PillLabel.Amount(0m));
+        Assert.Equal("0.0001", PillLabel.Amount(0.0001m));
+        Assert.Equal("0.0051", PillLabel.Amount(0.00505m));
+        Assert.Equal("0.0099", PillLabel.Amount(0.0099m));
+        Assert.Equal("-3.20", PillLabel.Amount(-3.20m));
+        // Never rounded up to zero: a tiny negative balance shows its four decimals.
+        Assert.Equal("-0.0040", PillLabel.Amount(-0.004m));
+    }
+
+    [Fact]
     public void FailedRefreshKeepsStaleAmountButFlagsError()
     {
         var label = PillLabel.For("主账户", Wallet, 5m, false, "HTTP 500", "钱包余额 · 旧结果");
@@ -142,14 +158,15 @@ public class PillLabelTests
     }
 }
 
-public class AmountTextWidthTests
+public class AmountTextTests
 {
     [Fact]
-    public void FormattingNeverAddsThousandsSeparatorsSoWidthMatchesRenderedText()
+    public void AmountFormattingGroupsThousandsForThePopup()
     {
-        // Bars in the app draw MenuBar-style text; comma grouping would be wider than the count-based width.
-        Assert.DoesNotContain(",", AmountText.Format(1234.5m));
-        Assert.DoesNotContain(",", AmountText.Format(24.84m));
-        Assert.DoesNotContain(",", AmountText.Format(0.0001m));
+        // MenuBar formatting is what the popup uses, so it does group; the pill's label therefore does
+        // not go through it (see PillLabelTests.LargeAmountsUseTwoDecimalsWithoutGroupingSoTheyFitTheWidth).
+        Assert.Equal("1,234.50", AmountText.Format(1234.5m));
+        Assert.Equal("24.84", AmountText.Format(24.84m));
+        Assert.Equal("0.0001", AmountText.Format(0.0001m));
     }
 }

@@ -14,12 +14,27 @@ public sealed record PillLabel(string Amount, string Unit, bool Low, bool Busy, 
         var failed = !string.IsNullOrEmpty(error);
         if (snapshot is not null)
         {
-            var amount = snapshot.Unlimited ? "不限额" : AmountText.Format(snapshot.Amount);
+            var amount = snapshot.Unlimited ? "不限额" : Amount(snapshot.Amount);
             var unit = snapshot.Unlimited ? "" : snapshot.Unit;
             var low = !snapshot.Unlimited && snapshot.Amount < threshold;
             var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
             return new PillLabel(amount, unit, low, loading, failed, tooltip);
         }
         return new PillLabel("—", "", false, loading, failed, name + " · 尚未刷新");
+    }
+
+    /// <summary>
+    /// The same text the macOS menu bar shows: grouped thousands, two decimals, and small non-zero
+    /// balances keep up to four so they never read as zero. Grouping adds about one character per three
+    /// digits; PillText.Width budgets for that.
+    /// </summary>
+    public static string Amount(decimal amount)
+    {
+        decimal magnitude = Math.Abs(amount);
+        var small = amount != 0 && magnitude < 0.01m;
+        var rounded = Math.Round(amount, small ? 4 : 2, MidpointRounding.AwayFromZero);
+        // At two decimals a non-zero balance like 0.004 would become "0.00"; show four instead.
+        var layout = small || (rounded == 0 && amount != 0) ? "#,##0.00##" : "#,##0.00";
+        return rounded.ToString(layout, System.Globalization.CultureInfo.InvariantCulture);
     }
 }
