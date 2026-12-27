@@ -187,6 +187,11 @@ public sealed class LayeredPill
             // topmost window (shell, overlays). Note NOZORDER here: it must not be set, or nothing moves.
             SetWindowPos(hwnd, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            // EXPERIMENT: hide and show again after the first present (the sequence that made the pill appear
+            // when driven from outside the process).
+            ShowWindow(hwnd, 0 /* SW_HIDE */);
+            ShowWindow(hwnd, 5 /* SW_SHOWNOACTIVATE */);
+            SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040);
             shown = true;
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
             DumpTopmost("first show");
