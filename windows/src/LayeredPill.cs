@@ -623,12 +623,18 @@ public sealed class LayeredPill
             try
             {
                 placed = false;
+                targetX = GetCurrentWindowLeft();
+                targetY = GetCurrentWindowTop();
                 Place();
                 if (shown) SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                App.Log("pill: repaint done visible=" + IsWindowVisible(hwnd));
             }
             catch (Exception error) { App.Log("pill: repaint failed: " + error); }
         });
     }
+
+    private int GetCurrentWindowLeft() { GetWindowRect(hwnd, out var r); return r.Left; }
+    private int GetCurrentWindowTop() { GetWindowRect(hwnd, out var r); return r.Top; }
 
     /// <summary>
     /// Called after Render changed the text width. A widened pill keeps its left edge and is pulled back only

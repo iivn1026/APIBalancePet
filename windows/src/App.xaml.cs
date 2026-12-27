@@ -80,6 +80,8 @@ public partial class App : Application
         model.PropertyChanged += (_, _) => Post(UpdatePill);
         model.AccountsChanged += (_, _) => Post(UpdatePill);
         model.Start();
+        // EXPERIMENT: ask the pill to re-present itself 4 seconds after launch to test whether timing matters.
+        _ = Task.Delay(4000).ContinueWith(_ => Post(() => pill?.Repaint()));
         Log("stage: started");
     }
 
