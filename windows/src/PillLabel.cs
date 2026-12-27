@@ -14,7 +14,7 @@ public sealed record PillLabel(string Amount, string Unit, bool Low, bool Busy, 
         var failed = !string.IsNullOrEmpty(error);
         if (snapshot is not null)
         {
-            var amount = snapshot.Unlimited ? "不限额" : Amount(snapshot.Amount);
+            var amount = snapshot.Unlimited ? "不限额" : FormatAmount(snapshot.Amount);
             var unit = snapshot.Unlimited ? "" : snapshot.Unit;
             var low = !snapshot.Unlimited && snapshot.Amount < threshold;
             var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
@@ -28,7 +28,7 @@ public sealed record PillLabel(string Amount, string Unit, bool Low, bool Busy, 
     /// balances keep up to four so they never read as zero. Grouping adds about one character per three
     /// digits; PillText.Width budgets for that.
     /// </summary>
-    public static string Amount(decimal amount)
+    public static string FormatAmount(decimal amount)
     {
         decimal magnitude = Math.Abs(amount);
         var small = amount != 0 && magnitude < 0.01m;

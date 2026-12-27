@@ -123,16 +123,16 @@ public class PillLabelTests
     [Fact]
     public void AmountsMatchTheMacMenuBarText()
     {
-        Assert.Equal("24.84", PillLabel.Amount(24.84m));
-        Assert.Equal("1,234.50", PillLabel.Amount(1234.5m));
-        Assert.Equal("1,234,567.89", PillLabel.Amount(1234567.891m));
-        Assert.Equal("0.00", PillLabel.Amount(0m));
-        Assert.Equal("0.0001", PillLabel.Amount(0.0001m));
-        Assert.Equal("0.0051", PillLabel.Amount(0.00505m));
-        Assert.Equal("0.0099", PillLabel.Amount(0.0099m));
-        Assert.Equal("-3.20", PillLabel.Amount(-3.20m));
+        Assert.Equal("24.84", PillLabel.FormatAmount(24.84m));
+        Assert.Equal("1,234.50", PillLabel.FormatAmount(1234.5m));
+        Assert.Equal("1,234,567.89", PillLabel.FormatAmount(1234567.891m));
+        Assert.Equal("0.00", PillLabel.FormatAmount(0m));
+        Assert.Equal("0.0001", PillLabel.FormatAmount(0.0001m));
+        Assert.Equal("0.0051", PillLabel.FormatAmount(0.00505m));
+        Assert.Equal("0.0099", PillLabel.FormatAmount(0.0099m));
+        Assert.Equal("-3.20", PillLabel.FormatAmount(-3.20m));
         // Never rounded up to zero: a tiny negative balance shows its four decimals.
-        Assert.Equal("-0.0040", PillLabel.Amount(-0.004m));
+        Assert.Equal("-0.0040", PillLabel.FormatAmount(-0.004m));
     }
 
     [Fact]
