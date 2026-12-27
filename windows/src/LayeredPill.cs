@@ -202,14 +202,14 @@ public sealed class LayeredPill
     }
 
     /// <summary>
-    /// EXPERIMENT: after the window is shown, present our DIB again and also present a plain opaque green
-    /// CompatibleBitmap surface (the kind that showed up fine when created by the external probe). The log
-    /// records the results; a screenshot right after launch shows which surface, if any, the desktop displays.
+    /// EXPERIMENT: after the window is shown, present (1) our own DIB through the normal path and (2) an
+    /// independently built 32-bit premultiplied capsule DIB, exactly like the external probe that displayed
+    /// blue/orange correctly. If (2) shows but (1) does not, the difference lies in our surface; if neither
+    /// shows, calling update in-app right after show is the issue.
     /// </summary>
     private void PresentAgain(int x, int y)
     {
         var screen = GetDC(0);
-        // 1) our DIB again
         var memory = CreateCompatibleDC(screen);
         var surface = CreateSurface(memory, width, Height);
         var previous = SelectObject(memory, surface);
@@ -219,25 +219,30 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: DIB again ok={ok} err={Marshal.GetLastWin32Error()}");
-        // 2) plain opaque green CompatibleBitmap
-        var cdc = CreateCompatibleDC(screen);
-        var cbmp = CreateCompatibleBitmap(screen, width, Height);
-        var cold = SelectObject(cdc, cbmp);
-        var brush = CreateSolidBrush(Rgb(0, 255, 0));
-        var rc = new Rect { Left = 0, Top = 0, Right = width, Bottom = Height };
-        FillRect(cdc, ref rc, brush);
-        var okg = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, cdc, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: green CompatibleBitmap ok={okg} err={Marshal.GetLastWin32Error()}");
-        SelectObject(cdc, cold);
-        DeleteObject(cbmp);
-        DeleteObject(brush);
-        DeleteDC(cdc);
-        // 3) leave the pill showing our DIB (if ULW for the DIB works, this replaces the green)
-        Thread.Sleep(200);
-        var ok3 = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: DIB after green ok={ok3} err={Marshal.GetLastWin32Error()}");
+        App.Log($"pill: own DIB ok={ok} err={Marshal.GetLastWin32Error()}");
+        // independent capsule via raw bits
+        var pixels = new byte[width * Height * 4];
+        for (var py = 0; py < Height; py++)
+        {
+            var cy = py + 0.5 < Radius ? Radius : py + 0.5 > Height - Radius ? Height - Radius : py + 0.5;
+            for (var px = 0; px < width; px++)
+            {
+                var cx = px + 0.5 < Radius ? Radius : px + 0.5 > width - Radius ? width - Radius : px + 0.5;
+                var dx = px + 0.5 - cx; var dy = py + 0.5 - cy;
+                if (dx * dx + dy * dy <= (double)Radius * Radius)
+                {
+                    var i = (py * width + px) * 4;
+                    pixels[i] = 255; pixels[i + 1] = 128; pixels[i + 2] = 0; pixels[i + 3] = 255; // orange-blue capsule
+                }
+            }
+        }
+        var capsule = CreateSurface(memory, width, Height);
+        if (surfaceBits != 0) Marshal.Copy(pixels, 0, surfaceBits, pixels.Length);
+        SelectObject(memory, capsule);
+        var ok2 = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        App.Log($"pill: capsule DIB ok={ok2} err={Marshal.GetLastWin32Error()}");
         SelectObject(memory, previous);
+        DeleteObject(capsule);
         DeleteObject(surface);
         DeleteDC(memory);
         ReleaseDC(0, screen);
