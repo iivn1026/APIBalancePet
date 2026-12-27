@@ -14,19 +14,23 @@ public sealed record PillText(string Amount, string Unit, bool Low, bool Busy, b
         }
     }
 
-    public static PillText From(AccountState? state)
+    public static PillText From(AccountState? state) =>
+        state is null
+            ? new PillText("—", "", false, false, false, "尚未配置连接")
+            : Compose(state.Account.Name, state.Snapshot, state.Account.Threshold, state.IsLoading, state.Error, state.Secondary);
+
+    /// <summary>Everything the pill needs from an account, as plain values so it can be unit tested.</summary>
+    public static PillText Compose(string name, BalanceSnapshot? snapshot, decimal threshold, bool loading, string? error, string secondary)
     {
-        if (state?.Snapshot is { } snapshot)
+        var failed = !string.IsNullOrEmpty(error);
+        if (snapshot is not null)
         {
             var amount = snapshot.Unlimited ? "不限额" : AmountText.Format(snapshot.Amount);
             var unit = snapshot.Unlimited ? "" : snapshot.Unit;
-            var low = !snapshot.Unlimited && snapshot.Amount < state.Account.Threshold;
-            var tooltip = state.HasError
-                ? $"{state.Account.Name}：{state.Error}"
-                : $"{state.Account.Name} · {state.Secondary}";
-            return new PillText(amount, unit, low, state.IsLoading, state.HasError, tooltip);
+            var low = !snapshot.Unlimited && snapshot.Amount < threshold;
+            var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
+            return new PillText(amount, unit, low, loading, failed, tooltip);
         }
-        return new PillText("—", "", false, state?.IsLoading == true, state?.HasError == true,
-                            state is null ? "尚未配置连接" : state.Account.Name + " · 尚未刷新");
+        return new PillText("—", "", false, loading, failed, name + " · 尚未刷新");
     }
 }

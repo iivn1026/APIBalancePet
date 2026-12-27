@@ -81,13 +81,71 @@ public class PillPlacementTests
 
 public class PillTextTests
 {
+    private static readonly BalanceSnapshot Wallet = new(24.84m, "USD", BalanceKind.Wallet, false, [], DateTimeOffset.Now);
+
     [Fact]
-    public void UnconfiguredShowsADashWithAnExplanation()
+    public void NoAccountShowsADashWithAnExplanation()
     {
         var text = PillText.From(null);
         Assert.Equal("—", text.Amount);
         Assert.Equal("", text.Unit);
         Assert.False(text.Low || text.Busy || text.Error);
-        Assert.NotEqual("", text.Tooltip);
+        Assert.Equal("尚未配置连接", text.Tooltip);
+    }
+
+    [Fact]
+    public void WalletAmountKeepsItsUnitsAndIsNotLowAboveThreshold()
+    {
+        var text = PillText.Compose("主账户", Wallet, 5m, false, null, "钱包余额 · 12:00");
+        Assert.Equal("24.84", text.Amount);
+        Assert.Equal("USD", text.Unit);
+        Assert.False(text.Low);
+        Assert.Equal("主账户 · 钱包余额 · 12:00", text.Tooltip);
+    }
+
+    [Fact]
+    public void BelowThresholdFlagsLowAndTurnsTheLabelPink()
+    {
+        var text = PillText.Compose("主账户", Wallet, 30m, false, null, "");
+        Assert.True(text.Low);
+    }
+
+    [Fact]
+    public void UnlimitedNeverReadsLowAndDropsTheUnit()
+    {
+        var snapshot = Wallet with { Amount = 0m, Unit = "", Unlimited = true };
+        var text = PillText.Compose("订阅", snapshot, 10m, false, null, "");
+        Assert.Equal("不限额", text.Amount);
+        Assert.Equal("", text.Unit);
+        Assert.False(text.Low);
+    }
+
+    [Fact]
+    public void FailedRefreshKeepsStaleAmountButFlagsError()
+    {
+        var text = PillText.Compose("主账户", Wallet, 5m, false, "HTTP 500", "钱包余额 · 旧结果");
+        Assert.Equal("24.84", text.Amount);
+        Assert.True(text.Error);
+        Assert.Equal("主账户：HTTP 500", text.Tooltip);
+    }
+
+    [Fact]
+    public void AmountFormattingNeverSwitchesToCommaDecimalsSoWidthMatchesRenderedText()
+    {
+        // The pill sizes labels by character count, so amounts must not gain thousands separators.
+        Assert.DoesNotContain(",", AmountText.Format(1234.5m));
+        Assert.DoesNotContain(",", AmountText.Format(1000000m));
+        Assert.DoesNotContain(",", AmountText.Format(0.0001m));
+    }
+
+    [Fact]
+    public void PillGrowsWithTheTextButStaysWithinBounds()
+    {
+        var none = PillText.From(null).Width;
+        var longLabel = new PillText("1,234,567.89", "USD", false, false, false, "").Width;
+        Assert.Equal(96, none);
+        Assert.True(longLabel > none);
+        Assert.InRange(longLabel, 96, 420);
+        Assert.Equal(96, new PillText(new string('9', 80), "", false, false, false, "").Width);
     }
 }
