@@ -238,25 +238,27 @@ public sealed class LayeredPill
         var blend = new Blend { Opacity = 255 };
         // EXPERIMENT: issue the call from a thread-pool thread instead of the pill's own thread. External callers
         // (other threads/processes) always succeeded; calls from the pill thread return TRUE yet never show.
-        var handle = hwnd;
-        var dc = memory;
-        var okPool = false;
-        var errorPool = 0;
-        var done = new ManualResetEventSlim(false);
-        ThreadPool.QueueUserWorkItem(_ =>
+        var okChk = UpdateLayeredWindow(hwnd, 0, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        var errChk = okChk ? 0 : Marshal.GetLastWin32Error();
+        App.Log($"pill: {what} {w}x{Height} at {x},{y} ok={okChk} err={errChk}");
+        if (what == "presented after show")
         {
-            okPool = UpdateLayeredWindow(handle, 0, ref destination, ref size, dc, ref source, 0, ref blend, UlwAlpha);
-            errorPool = okPool ? 0 : Marshal.GetLastWin32Error();
-            done.Set();
-        });
-        done.Wait(2000);
-        App.Log($"pill: {what} {w}x{Height} at {x},{y} on pool thread ok={okPool} err={errorPool}");
+            // EXPERIMENT: ask Windows what it thinks of the window and our surface right after the call.
+            var centre = Height / 2 * w * 4 + (w / 2) * 4;
+            var bgr = Marshal.ReadInt32(surfaceBits, centre);
+            var alpha = Marshal.ReadByte(surfaceBits, centre + 3);
+            var ex = GetWindowLongW(hwnd, -20);
+            GetWindowRect(hwnd, out var box);
+            App.Log($"pill: after ULW centerPixel=0x{bgr:X6} alpha={alpha} exStyle=0x{ex:X} vis={IsWindowVisible(hwnd)} rect={box.Left},{box.Top},{box.Right},{box.Bottom}");
+        }
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
         ReleaseDC(0, screen);
     }
 
+
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
 
     private int surfaceHwndSize;
     private int surfaceHwndX;
