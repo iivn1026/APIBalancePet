@@ -47,10 +47,6 @@ public sealed class LayeredPill
     private bool paintedOnce;
     private bool shown;
     private bool exiting;
-    private int hoverX = int.MinValue;
-    private int hoverY = int.MinValue;
-    private nint tip;
-    private nint tipText;
 
     private static readonly WndProc Proc = WindowProc;
     private static LayeredPill? owner;

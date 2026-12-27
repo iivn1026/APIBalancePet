@@ -100,7 +100,9 @@ public partial class App : Application
     {
         var areas = new List<(int, int, int, int)>();
         var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        EnumDisplayMonitors(0, 0, (monitor, dc, rect, data) =>
+        // Only the monitor handle is needed; the ref rect and the other parameters are declared because the
+        // delegate requires them, and left unnamed so the compiler does not warn about them being unused.
+        EnumDisplayMonitors(0, 0, (monitor, _, ref _, _) =>
         {
             if (GetMonitorInfoW(monitor, ref info))
             {
@@ -169,10 +171,10 @@ public partial class App : Application
         // the native Win32 one, shown over the pill.
         var menu = CreatePopupMenu();
         if (menu == 0) { App.Log("pill: could not create the menu"); return; }
-        AppendMenuW(menu, 0, RefreshCommand, "立即刷新");
-        AppendMenuW(menu, 0, SettingsCommand, "设置…");
+        AppendMenuW(menu, 0, (nuint)RefreshCommand, "立即刷新");
+        AppendMenuW(menu, 0, (nuint)SettingsCommand, "设置…");
         AppendMenuW(menu, 2 /* MF_SEPARATOR */, 0, null);
-        AppendMenuW(menu, 0, QuitCommand, "退出");
+        AppendMenuW(menu, 0, (nuint)QuitCommand, "退出");
         GetCursorPos(out var at);
         // The owner window (the pill) made itself foreground on the right-click before handing over, which is
         // what lets the menu close when the user clicks elsewhere, as a tray menu does.
@@ -188,9 +190,9 @@ public partial class App : Application
         }
     }
 
-    private const uint RefreshCommand = 0x1001;
-    private const uint SettingsCommand = 0x1002;
-    private const uint QuitCommand = 0x1003;
+    private const int RefreshCommand = 0x1001;
+    private const int SettingsCommand = 0x1002;
+    private const int QuitCommand = 0x1003;
 
     private nint pillHwndForMenu => pill?.Handle ?? 0;
 
