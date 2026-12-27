@@ -209,16 +209,16 @@ public sealed class LayeredPill
     /// </summary>
     private void PresentAgain(int x, int y)
     {
-        // EXPERIMENT: show without activating (SW_SHOWNOACTIVATE = 4) so the foreground window stays whatever
-        // it was, then present; the external probe only ever succeeded while the pill was NOT foreground.
-        ShowWindow(hwnd, 0);
+        // EXPERIMENT: try the same present but with the window's own DC (GetDC(hwnd)) and with a fresh surface,
+        // then once more with GetDC(0). Log foreground to see whether foreground state matters.
+        App.Log($"pill: present probe start fg=" + GetForegroundWindow() + " self=" + hwnd + " visible=" + IsWindowVisible(hwnd));
+        PresentVia(x, y, GetDC(hwnd), "window DC", hwnd);
         Thread.Sleep(150);
-        ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
-        Thread.Sleep(100);
-        SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040);
-        App.Log($"pill: probe fg=" + GetForegroundWindow() + " self=" + hwnd + " visible=" + IsWindowVisible(hwnd));
-        Thread.Sleep(100);
-        var screen = GetDC(0);
+        PresentVia(x, y, GetDC(0), "screen DC", 0);
+    }
+
+    private void PresentVia(int x, int y, nint screen, string label, nint dcOwner)
+    {
         var memory = CreateCompatibleDC(screen);
         var surface = CreateSurface(memory, width, Height);
         var previous = SelectObject(memory, surface);
@@ -228,11 +228,11 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: after hide/show/top ULW ok={ok} err={Marshal.GetLastWin32Error()} fg=" + GetForegroundWindow() + " self=" + hwnd);
+        App.Log($"pill: present via {label} ok={ok} err={Marshal.GetLastWin32Error()} fg=" + GetForegroundWindow() + " self=" + hwnd);
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
-        ReleaseDC(0, screen);
+        ReleaseDC(dcOwner, screen);
     }
 
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
