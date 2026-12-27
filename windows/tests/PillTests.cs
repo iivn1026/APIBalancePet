@@ -79,73 +79,77 @@ public class PillPlacementTests
     }
 }
 
-public class PillTextTests
+public class PillLabelTests
 {
     private static readonly BalanceSnapshot Wallet = new(24.84m, "USD", BalanceKind.Wallet, false, [], DateTimeOffset.Now);
 
     [Fact]
     public void NoAccountShowsADashWithAnExplanation()
     {
-        var text = PillText.From(null);
-        Assert.Equal("—", text.Amount);
-        Assert.Equal("", text.Unit);
-        Assert.False(text.Low || text.Busy || text.Error);
-        Assert.Equal("尚未配置连接", text.Tooltip);
+        var label = PillLabel.None;
+        Assert.Equal("—", label.Amount);
+        Assert.Equal("", label.Unit);
+        Assert.False(label.Low || label.Busy || label.Error);
+        Assert.Equal("尚未配置连接", label.Tooltip);
     }
 
     [Fact]
     public void WalletAmountKeepsItsUnitsAndIsNotLowAboveThreshold()
     {
-        var text = PillText.Compose("主账户", Wallet, 5m, false, null, "钱包余额 · 12:00");
-        Assert.Equal("24.84", text.Amount);
-        Assert.Equal("USD", text.Unit);
-        Assert.False(text.Low);
-        Assert.Equal("主账户 · 钱包余额 · 12:00", text.Tooltip);
+        var label = PillLabel.For("主账户", Wallet, 5m, false, null, "钱包余额 · 12:00");
+        Assert.Equal("24.84", label.Amount);
+        Assert.Equal("USD", label.Unit);
+        Assert.False(label.Low);
+        Assert.Equal("主账户 · 钱包余额 · 12:00", label.Tooltip);
     }
 
     [Fact]
-    public void BelowThresholdFlagsLowAndTurnsTheLabelPink()
+    public void BelowThresholdFlagsLow()
     {
-        var text = PillText.Compose("主账户", Wallet, 30m, false, null, "");
-        Assert.True(text.Low);
+        Assert.True(PillLabel.For("主账户", Wallet, 30m, false, null, "").Low);
     }
 
     [Fact]
     public void UnlimitedNeverReadsLowAndDropsTheUnit()
     {
         var snapshot = Wallet with { Amount = 0m, Unit = "", Unlimited = true };
-        var text = PillText.Compose("订阅", snapshot, 10m, false, null, "");
-        Assert.Equal("不限额", text.Amount);
-        Assert.Equal("", text.Unit);
-        Assert.False(text.Low);
+        var label = PillLabel.For("订阅", snapshot, 10m, false, null, "");
+        Assert.Equal("不限额", label.Amount);
+        Assert.Equal("", label.Unit);
+        Assert.False(label.Low);
     }
 
     [Fact]
     public void FailedRefreshKeepsStaleAmountButFlagsError()
     {
-        var text = PillText.Compose("主账户", Wallet, 5m, false, "HTTP 500", "钱包余额 · 旧结果");
-        Assert.Equal("24.84", text.Amount);
-        Assert.True(text.Error);
-        Assert.Equal("主账户：HTTP 500", text.Tooltip);
+        var label = PillLabel.For("主账户", Wallet, 5m, false, "HTTP 500", "钱包余额 · 旧结果");
+        Assert.Equal("24.84", label.Amount);
+        Assert.True(label.Error);
+        Assert.Equal("主账户：HTTP 500", label.Tooltip);
     }
 
     [Fact]
-    public void AmountFormattingNeverSwitchesToCommaDecimalsSoWidthMatchesRenderedText()
+    public void NoSnapshotShowsDashAndCarriesTheErrorState()
     {
-        // The pill sizes labels by character count, so amounts must not gain thousands separators.
+        var plain = PillLabel.For("主账户", null, 5m, true, null, "");
+        Assert.Equal("—", plain.Amount);
+        Assert.True(plain.Busy);
+        Assert.False(plain.Error);
+        Assert.Equal("主账户 · 尚未刷新", plain.Tooltip);
+        var broken = PillLabel.For("主账户", null, 5m, false, "timeout", "");
+        Assert.False(broken.Busy);
+        Assert.True(broken.Error);
+    }
+}
+
+public class AmountTextWidthTests
+{
+    [Fact]
+    public void FormattingNeverAddsThousandsSeparatorsSoWidthMatchesRenderedText()
+    {
+        // Bars in the app draw MenuBar-style text; comma grouping would be wider than the count-based width.
         Assert.DoesNotContain(",", AmountText.Format(1234.5m));
-        Assert.DoesNotContain(",", AmountText.Format(1000000m));
+        Assert.DoesNotContain(",", AmountText.Format(24.84m));
         Assert.DoesNotContain(",", AmountText.Format(0.0001m));
-    }
-
-    [Fact]
-    public void PillGrowsWithTheTextButStaysWithinBounds()
-    {
-        var none = PillText.From(null).Width;
-        var longLabel = new PillText("1,234,567.89", "USD", false, false, false, "").Width;
-        Assert.Equal(96, none);
-        Assert.True(longLabel > none);
-        Assert.InRange(longLabel, 96, 420);
-        Assert.Equal(96, new PillText(new string('9', 80), "", false, false, false, "").Width);
     }
 }

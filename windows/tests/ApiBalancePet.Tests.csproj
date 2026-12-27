@@ -20,6 +20,8 @@
     <Compile Include="..\src\Credentials.cs" Link="Shared\Credentials.cs" />
     <Compile Include="..\src\Settings.cs" Link="Shared\Settings.cs" />
     <Compile Include="..\src\PillPlacement.cs" Link="Shared\PillPlacement.cs" />
-    <Compile Include="..\src\PillText.cs" Link="Shared\PillText.cs" />
+    <Compile Include="..\src\PillLabel.cs" Link="Shared\PillLabel.cs" />
+    <!-- PillText.cs is app-only: its From(AccountState?) needs WinUI's AccountState. The label rules live
+         in PillLabel.cs above, which has no WinUI dependency. -->
   </ItemGroup>
 </Project>

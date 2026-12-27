@@ -1,6 +1,6 @@
 namespace ApiBalancePet;
 
-/// <summary>What the pill in the taskbar area shows. Kept free of Win32 so it can be unit tested.</summary>
+/// <summary>What the pill in the taskbar area shows: the label rules from PillLabel plus its pixel width.</summary>
 public sealed record PillText(string Amount, string Unit, bool Low, bool Busy, bool Error, string Tooltip)
 {
     /// <summary>Width in pixels: icon, text in Segoe UI Semibold, padding.</summary>
@@ -14,23 +14,11 @@ public sealed record PillText(string Amount, string Unit, bool Low, bool Busy, b
         }
     }
 
-    public static PillText From(AccountState? state) =>
-        state is null
-            ? new PillText("—", "", false, false, false, "尚未配置连接")
-            : Compose(state.Account.Name, state.Snapshot, state.Account.Threshold, state.IsLoading, state.Error, state.Secondary);
-
-    /// <summary>Everything the pill needs from an account, as plain values so it can be unit tested.</summary>
-    public static PillText Compose(string name, BalanceSnapshot? snapshot, decimal threshold, bool loading, string? error, string secondary)
+    public static PillText From(AccountState? state)
     {
-        var failed = !string.IsNullOrEmpty(error);
-        if (snapshot is not null)
-        {
-            var amount = snapshot.Unlimited ? "不限额" : AmountText.Format(snapshot.Amount);
-            var unit = snapshot.Unlimited ? "" : snapshot.Unit;
-            var low = !snapshot.Unlimited && snapshot.Amount < threshold;
-            var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
-            return new PillText(amount, unit, low, loading, failed, tooltip);
-        }
-        return new PillText("—", "", false, loading, failed, name + " · 尚未刷新");
+        var label = state is null
+            ? PillLabel.None
+            : PillLabel.For(state.Account.Name, state.Snapshot, state.Account.Threshold, state.IsLoading, state.Error, state.Secondary);
+        return new PillText(label.Amount, label.Unit, label.Low, label.Busy, label.Error, label.Tooltip);
     }
 }

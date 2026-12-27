@@ -1,0 +1,25 @@
+namespace ApiBalancePet;
+
+/// <summary>
+/// What the floating pill shows for one account, computed from plain values so the rules are unit tested
+/// without loading WinUI. PillText adds the pixel width and the WinUI-facing From(AccountState?).
+/// </summary>
+public sealed record PillLabel(string Amount, string Unit, bool Low, bool Busy, bool Error, string Tooltip)
+{
+    /// <summary>No connection configured yet: a dash with an explanation in the tooltip.</summary>
+    public static PillLabel None => new("—", "", false, false, false, "尚未配置连接");
+
+    public static PillLabel For(string name, BalanceSnapshot? snapshot, decimal threshold, bool loading, string? error, string secondary)
+    {
+        var failed = !string.IsNullOrEmpty(error);
+        if (snapshot is not null)
+        {
+            var amount = snapshot.Unlimited ? "不限额" : AmountText.Format(snapshot.Amount);
+            var unit = snapshot.Unlimited ? "" : snapshot.Unit;
+            var low = !snapshot.Unlimited && snapshot.Amount < threshold;
+            var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
+            return new PillLabel(amount, unit, low, loading, failed, tooltip);
+        }
+        return new PillLabel("—", "", false, loading, failed, name + " · 尚未刷新");
+    }
+}
