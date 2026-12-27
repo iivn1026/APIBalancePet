@@ -73,7 +73,7 @@ public partial class App : Application
         pill = new LayeredPill();
         // Left click opens the balance panel; right click shows the same items as a Win32 popup menu.
         pill.Clicked += () => Post(ShowPanel);
-        pill.RightClicked += () => Post(ShowPillMenu);
+        pill.MenuCommand += command => Post(() => OnMenuCommand(command));
         pill.Moved += (x, y) => Post(() => model.SaveBarPosition(x, y));
         pill.SurfaceChanged += () => Post(OnPillSurfaceChanged);
         PlacePill();
@@ -176,36 +176,20 @@ public partial class App : Application
 
     private Window? panel;
 
-    private void ShowPillMenu()
+    /// <summary>
+    /// Acts on the pill's right-click menu. The menu itself is shown on the pill's own window thread (see
+    /// LayeredPill.ShowMenu); this runs back on the UI thread with the command id, or 0 if dismissed.
+    /// </summary>
+    private void OnMenuCommand(int command)
     {
-        // A WinUI flyout needs a laid-out anchor element and the app has no main window, so the menu is
-        // the native Win32 one, shown over the pill.
-        var menu = CreatePopupMenu();
-        if (menu == 0) { App.Log("pill: could not create the menu"); return; }
-        AppendMenuW(menu, 0, (nuint)RefreshCommand, "立即刷新");
-        AppendMenuW(menu, 0, (nuint)SettingsCommand, "设置…");
-        AppendMenuW(menu, 2 /* MF_SEPARATOR */, 0, null);
-        AppendMenuW(menu, 0, (nuint)QuitCommand, "退出");
-        GetCursorPos(out var at);
-        // The owner window (the pill) made itself foreground on the right-click before handing over, which is
-        // what lets the menu close when the user clicks elsewhere, as a tray menu does.
-        var picked = TrackPopupMenuEx(menu, 0x0100 /* TPM_RETURNCMD */ | 0x0080 /* TPM_NONOTIFY */, at.X, at.Y, pillHwndForMenu, 0);
-        PostMessageW(pillHwndForMenu, 0 /* WM_NULL */, 0, 0);
-        DestroyMenu(menu);
-        App.Log($"pill: menu picked {picked}");
-        switch (picked)
+        App.Log($"pill: menu command {command}");
+        switch (command)
         {
-            case RefreshCommand: model?.RefreshAll(); break;
-            case SettingsCommand: ShowSettings(); break;
-            case QuitCommand: Quit(); break;
+            case LayeredPill.MenuRefresh: model?.RefreshAll(); break;
+            case LayeredPill.MenuSettings: ShowSettings(); break;
+            case LayeredPill.MenuQuit: Quit(); break;
         }
     }
-
-    private const int RefreshCommand = 0x1001;
-    private const int SettingsCommand = 0x1002;
-    private const int QuitCommand = 0x1003;
-
-    private nint pillHwndForMenu => pill?.Handle ?? 0;
 
     public void ShowSettings()
     {
@@ -236,31 +220,6 @@ public partial class App : Application
         public uint dwFlags;
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct NativePoint { public int X, Y; }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorEnumProc callback, nint data);
-
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
     private static extern bool GetMonitorInfoW(nint monitor, ref MONITORINFO info);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern nint CreatePopupMenu();
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint owner, nint parameters);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool DestroyMenu(nint menu);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out NativePoint point);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 }
-

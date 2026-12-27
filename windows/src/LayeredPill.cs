@@ -60,9 +60,8 @@ public sealed class LayeredPill
         if (!ready.Wait(5000)) App.Log("pill: window did not come up");
     }
 
-    /// <summary>Left click, right click and finished drags tell the app what the user did.</summary>
+    /// <summary>Left click and finished drags tell the app what the user did; right click runs ShowMenu on this thread and reports the choice through MenuCommand.</summary>
     public event Action? Clicked;
-    public event Action? RightClicked;
     public event Action<int, int>? Moved;
 
     /// <summary>
@@ -314,7 +313,7 @@ public sealed class LayeredPill
                 // The popup menu is owned by this window, so it must be the foreground window for the menu to
                 // appear and to dismiss on an outside click. Only this thread may make its window foreground.
                 SetForegroundWindow(hwnd);
-                RightClicked?.Invoke();
+                ShowMenu();
                 return 0;
             case WmLButtonUp:
                 return OnMouseButton(wParam, true);
@@ -509,6 +508,36 @@ public sealed class LayeredPill
         App.Log($"pill: alpha probe topLeft={(int)Marshal.ReadByte(surfaceBits, 3)} padding={Read(5)} centre={Read(width / 2)} rightPad={Read(width - 5)} topRight={(int)Marshal.ReadByte(surfaceBits, width * 4 - 1)}");
     }
 
+    /// <summary>
+    /// Shows the pill's right-click menu. It runs on this window's thread, inside the message loop, which is
+    /// what TrackPopupMenuEx requires of the window that owns the menu; the chosen command is then reported
+    /// to the app on the UI thread through MenuCommand (0 = dismissed).
+    /// </summary>
+    private void ShowMenu()
+    {
+        var menu = CreatePopupMenu();
+        if (menu == 0) { App.Log("pill: could not create the menu"); MenuCommand?.Invoke(0); return; }
+        AppendMenuW(menu, 0, MenuRefresh, "立即刷新");
+        AppendMenuW(menu, 0, MenuSettings, "设置…");
+        AppendMenuW(menu, 2 /* MF_SEPARATOR */, 0, null);
+        AppendMenuW(menu, 0, MenuQuit, "退出");
+        // This is the current size of the pill's content? not needed. Let the menu work in the default mode.
+        GetCursorPos(out var at);
+        var picked = TrackPopupMenuEx(menu,
+            0x0100 /* TPM_RETURNCMD */ | 0x0080 /* TPM_NONOTIFY */ | 0x0000 /* left aligned */,
+            at.X, at.Y, hwnd, 0);
+        PostMessageW(hwnd, 0 /* WM_NULL */, 0, 0); // lets the menu dismiss cleanly when clicking elsewhere
+        DestroyMenu(menu);
+        MenuCommand?.Invoke(picked);
+    }
+
+    public const int MenuRefresh = 0x1001;
+    public const int MenuSettings = 0x1002;
+    public const int MenuQuit = 0x1003;
+
+    /// <summary>Raised on the window thread with the id of the menu item chosen (0 if dismissed).</summary>
+    public event Action<int>? MenuCommand;
+
     private void DrawIcon(nint dc)
     {
         var brush = CreateSolidBrush(Rgb(0x60, 0x64, 0x6b));
@@ -662,6 +691,10 @@ public sealed class LayeredPill
     [DllImport("user32.dll", EntryPoint = "GetWindowRect", SetLastError = true)] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "ShowWindow")] private static extern bool ShowWindow(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
+    [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint owner, nint parameters);
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(nint menu);
     [DllImport("user32.dll")] private static extern nint SetCapture(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern nint GetCapture();
