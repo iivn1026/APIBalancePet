@@ -178,7 +178,7 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         // A real destination point: IntPtr.Zero would make the window jump to the top-left of the screen.
-        var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        var ok = UpdateLayeredWindow(hwnd, 0 /* hdcDst NULL */, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
         if (!ok) App.Log("pill: UpdateLayeredWindow failed " + Marshal.GetLastWin32Error() + " at " + x + "," + y);
         SelectObject(memory, previous);
         DeleteObject(surface);
@@ -236,7 +236,7 @@ public sealed class LayeredPill
         var source = new Point();
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
-        var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
+        var ok = UpdateLayeredWindow(hwnd, 0 /* hdcDst NULL = default palette, as documented */, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
         var error = ok ? 0 : Marshal.GetLastWin32Error();
         App.Log($"pill: {what} {w}x{Height} at {x},{y} ok={ok} err={error}");
         SelectObject(memory, previous);
@@ -730,7 +730,7 @@ public sealed class LayeredPill
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "DrawTextW")]
     private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint format);
     [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow", SetLastError = true)]
-    private static extern bool UpdateLayeredWindow(nint hwnd, nint screen, ref Point screenPos, ref Point size,
+    private static extern bool UpdateLayeredWindow(nint hwnd, nint hdcDst, ref Point screenPos, ref Point size,
         nint memory, ref Point source, int colorKey, ref Blend blend, int flags);
 
     private struct BitmapInfoHeader
