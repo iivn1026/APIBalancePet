@@ -181,6 +181,13 @@ public sealed class LayeredPill
                 SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoActivate | 0x0040 /* SHOWWINDOW */);
             shown = true;
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
+            // Realize the layered surface for the current desktop session: ListView-style palette changes aside,
+            // toggling WS_EX_LAYERED off and on makes Windows re-attach the surface that was painted before the
+            // window was first shown (without this, the first present is accepted but never composited).
+            var style = GetWindowLongPtr(hwnd, -20);
+            SetWindowLongPtr(hwnd, -20, style & ~(nint)WsExLayered);
+            SetWindowLongPtr(hwnd, -20, style | WsExLayered);
+            App.Log($"pill: layered surface reattached");
         }
         placed = true;
         if (!paintedOnce)
@@ -663,6 +670,8 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
