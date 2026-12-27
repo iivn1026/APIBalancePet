@@ -182,6 +182,7 @@ public sealed class LayeredPill
                 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040 /* NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | SHOWWINDOW */);
             shown = true;
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
+            DumpTopmost("first show");
         }
         placed = true;
         if (!paintedOnce)
@@ -473,6 +474,24 @@ public sealed class LayeredPill
         App.Log($"pill: alpha probe topLeft={(int)Marshal.ReadByte(surfaceBits, 3)} padding={Read(5)} centre={Read(width / 2)} rightPad={Read(width - 5)} topRight={(int)Marshal.ReadByte(surfaceBits, width * 4 - 1)}");
     }
 
+    /// <summary>Diagnostic: logs the windows Windows reports at the top of the z-order after the pill is shown.</summary>
+    private void DumpTopmost(string why)
+    {
+        var names = new List<string>();
+        var first = GetWindow(0, 0 /* GW_HWNDFIRST */);
+        var top = GetTopWindow(0);
+        names.Add($"first={first} top={top}");
+        var shown = 0;
+        for (var h = first; h != 0 && shown < 6; h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+        {
+            var name = new System.Text.StringBuilder(64);
+            GetClassNameW(h, name, 64);
+            var fg = GetForegroundWindow() == h ? "(fg)" : "";
+            if ((GetWindowLongW(h, -20) & 8) != 0) { names.Add($"{h}:{name}{fg}"); shown++; }
+        }
+        App.Log($"pill: topmost after {why}: " + string.Join(" ", names));
+    }
+
     private void DrawIcon(nint dc)
     {
         var brush = CreateSolidBrush(Rgb(0x60, 0x64, 0x6b));
@@ -629,6 +648,11 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll")] private static extern nint GetTopWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapse, nint callback);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);

@@ -65,23 +65,34 @@ public partial class App : Application
         var arguments = Environment.GetCommandLineArgs();
         Log("launch args: " + string.Join(" ", arguments.Skip(1)));
         var preview = arguments.Contains("--preview");
+        uiThread = DispatcherQueue.GetForCurrentThread();
+        Log("stage: ui queue " + (uiThread is null ? "missing" : "captured"));
         model = new AppModel(preview);
         Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
         pill = new LayeredPill();
         // Left click opens the balance panel; right click shows the same items as a Win32 popup menu.
-        pill.Clicked += () => dispatcher.TryEnqueue(ShowPanel);
-        pill.RightClicked += () => dispatcher.TryEnqueue(ShowPillMenu);
-        pill.Moved += (x, y) => dispatcher.TryEnqueue(() => model.SaveBarPosition(x, y));
-        pill.SurfaceChanged += () => dispatcher.TryEnqueue(OnPillSurfaceChanged);
+        pill.Clicked += () => Post(ShowPanel);
+        pill.RightClicked += () => Post(ShowPillMenu);
+        pill.Moved += (x, y) => Post(() => model.SaveBarPosition(x, y));
+        pill.SurfaceChanged += () => Post(OnPillSurfaceChanged);
         PlacePill();
-        model.PropertyChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
-        model.AccountsChanged += (_, _) => dispatcher.TryEnqueue(UpdatePill);
+        model.PropertyChanged += (_, _) => Post(UpdatePill);
+        model.AccountsChanged += (_, _) => Post(UpdatePill);
         model.Start();
         Log("stage: started");
     }
 
-    private DispatcherQueue dispatcher => DispatcherQueue.GetForCurrentThread();
+    /// <summary>The UI thread's queue, captured once at launch. Event handlers run on other threads (pill thread,
+    /// thread pool for Moved) where GetForCurrentThread returns null, and dispatching must not depend on that.</summary>
+    private DispatcherQueue uiThread = null!;
+
+    /// <summary>Runs work on the UI thread from any thread; never throws back into the pill's message loop.</summary>
+    private void Post(Action work)
+    {
+        var queue = uiThread ?? DispatcherQueue.GetForCurrentThread();
+        if (queue is null || !queue.TryEnqueue(() => work())) Log("dispatch dropped: no queue for " + work.Method.Name);
+    }
 
     /// <summary>Sizes the pill for its text and puts it where the user left it, or bottom right.</summary>
     private void PlacePill()
