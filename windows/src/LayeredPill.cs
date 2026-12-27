@@ -180,7 +180,7 @@ public sealed class LayeredPill
             // yet nothing was painted until something forced the desktop to composite it again). The reliable
             // sequence is: show, then toggle topmost so the window is re-inserted at the top of the z-order,
             // which makes the desktop redraw it. Both steps are skipped if already topmost at the top.
-            ShowWindow(hwnd, 5 /* SW_SHOWNOACTIVATE */);
+            ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
             SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
                 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040 /* NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | SHOWWINDOW */);
             // NOTOPMOST then TOPMOST moves the window to the very top of the topmost band above any other
@@ -209,12 +209,14 @@ public sealed class LayeredPill
     /// </summary>
     private void PresentAgain(int x, int y)
     {
-        // Reproduce the external sequence that worked: hide, show (SW_SHOWNOACTIVATE), raise topmost, then ULW.
+        // EXPERIMENT: show without activating (SW_SHOWNOACTIVATE = 4) so the foreground window stays whatever
+        // it was, then present; the external probe only ever succeeded while the pill was NOT foreground.
         ShowWindow(hwnd, 0);
         Thread.Sleep(150);
-        ShowWindow(hwnd, 5);
+        ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
         Thread.Sleep(100);
         SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040);
+        App.Log($"pill: probe fg=" + GetForegroundWindow() + " self=" + hwnd + " visible=" + IsWindowVisible(hwnd));
         Thread.Sleep(100);
         var screen = GetDC(0);
         var memory = CreateCompatibleDC(screen);
@@ -226,7 +228,7 @@ public sealed class LayeredPill
         var destination = new Point(x, y);
         var blend = new Blend { Opacity = 255 };
         var ok = UpdateLayeredWindow(hwnd, screen, ref destination, ref size, memory, ref source, 0, ref blend, UlwAlpha);
-        App.Log($"pill: after hide/show/top ULW ok={ok} err={Marshal.GetLastWin32Error()}");
+        App.Log($"pill: after hide/show/top ULW ok={ok} err={Marshal.GetLastWin32Error()} fg=" + GetForegroundWindow() + " self=" + hwnd);
         SelectObject(memory, previous);
         DeleteObject(surface);
         DeleteDC(memory);
