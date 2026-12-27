@@ -141,6 +141,19 @@ public sealed class LayeredPill
             {
                 while (work.TryDequeue(out var action)) action();
                 DrainLayout();
+                if (sampleCenter.X != 0 && probeTicks < 30)
+                {
+                    probeTicks++;
+                    if (probeTicks is 1 or 5 or 15 or 30)
+                    {
+                        App.Log($"pill: probe tick {probeTicks} screen={ScreenPixel(sampleCenter.X, sampleCenter.Y)} visible={IsWindowVisible(hwnd)}");
+                        if (probeTicks == 30)
+                        {
+                            // re-present from inside a later timer tick and see whether the screen then shows it
+                            PresentAt(surfaceHwndX == 0 ? targetX : surfaceHwndX, targetY, width, "late timer present");
+                        }
+                    }
+                }
                 continue;
             }
             TranslateMessage(ref message);
@@ -183,6 +196,8 @@ public sealed class LayeredPill
             App.Log($"pill: shown visible={IsWindowVisible(hwnd)} at {x},{y}");
             // EXPERIMENT: present once more after the window is on screen (a fresh DIB through a new memory DC).
             PresentAgainAfterShow(x, y);
+            sampleCenter = new Point(x + width / 2, y + Height / 2);
+            probeTicks = 0;
         }
         placed = true;
         if (!paintedOnce)
@@ -233,6 +248,18 @@ public sealed class LayeredPill
     private int surfaceHwndSize;
     private int surfaceHwndX;
     private int surfaceHwndY;
+    private Point sampleCenter;
+    private int probeTicks;
+
+    /// <summary>Reads the colour currently on the screen at (x, y) from this process, for the presentation probe.</summary>
+    private static string ScreenPixel(int x, int y)
+    {
+        var dc = GetDC(0);
+        var colour = GetPixel(dc, x, y);
+        ReleaseDC(0, dc);
+        if (colour == 0xFFFFFFFF) return "none";
+        return $"{colour & 0xFF},{(colour >> 8) & 0xFF},{(colour >> 16) & 0xFF}";
+    }
 
     /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
     private nint surfaceBits;
@@ -680,6 +707,7 @@ public sealed class LayeredPill
     [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] private static extern int DeleteDC(nint dc);
