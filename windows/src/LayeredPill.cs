@@ -191,11 +191,14 @@ public sealed class LayeredPill
         }
     }
 
+    /// Pointer to the DIB's pixels, kept only so the alpha probe can read a few bytes back.
+    private nint surfaceBits;
+
     /// <summary>
     /// A top-down 32-bit DIB section, which is what UpdateLayeredWindow takes for per-pixel alpha. It is
     /// zeroed, so everything the rounded rectangle does not touch stays fully transparent (alpha 0). GDI text
     /// and shapes leave alpha at 0, so the region inside the rounded outline is filled with alpha 255
-    /// afterwards; it is the exact same outline, so the antialiased corners outside it keep their alpha 0.
+    /// afterwards; it is the exact same outline, so the corners outside it keep their alpha 0.
     /// </summary>
     private nint CreateSurface(nint memory, int w, int h)
     {
@@ -208,8 +211,7 @@ public sealed class LayeredPill
             BitCount = 32,
             Compression = 0,
         };
-        var bits = IntPtr.Zero;
-        var dib = CreateDIBSection(memory, ref header, 0 /* DIB_RGB_COLORS */, out bits, 0, 0);
+        var dib = CreateDIBSection(memory, ref header, 0 /* DIB_RGB_COLORS */, out surfaceBits, 0, 0);
         if (dib == 0) App.Log("pill: CreateDIBSection failed " + Marshal.GetLastWin32Error());
         return dib;
     }
@@ -429,20 +431,45 @@ public sealed class LayeredPill
         var layer = CreateCompatibleDC(memory);
         var region = CreateCompatibleBitmap(memory, width, Height);
         var old = SelectObject(layer, region);
-        // Solid black at alpha 255; the mask only uses the 8-bit alpha channel, the colour is never shown.
+        // A solid brush at 0xFF000000 is "opaque" (alpha 255). The region is a 32-bit DDB that cannot hold
+        // alpha, so the alpha comes from the brush when the source is the DC it is selected into.
         var white = CreateSolidBrush(unchecked((int)0xFF000000));
         var oldBrush = SelectObject(layer, white);
         var oldPen = SelectObject(layer, GetStockObject(8 /* NULL_PEN */));
-        RoundRect(layer, 0, 0, width, Height, Radius * 2, Radius * 2);
+        var painted = RoundRect(layer, 0, 0, width, Height, Radius * 2, Radius * 2);
+        var roundError = Marshal.GetLastWin32Error();
         SelectObject(layer, oldBrush);
         SelectObject(layer, oldPen);
         DeleteObject(white);
-        var blend = new BlendFunction { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 0 };
+        // AC_SRC_ALPHA (1) takes the source's per-pixel alpha straight from the 32-bit brush: 255 inside the
+        // outline, 0 outside it. This is the documented way to produce a per-pixel alpha mask with GDI.
+        var blend = new BlendFunction { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
         var blended = AlphaBlend(memory, 0, 0, width, Height, layer, 0, 0, width, Height, ref blend);
-        if (!blended) App.Log("pill: AlphaBlend failed " + Marshal.GetLastWin32Error());
+        if (!blended) App.Log($"pill: AlphaBlend failed {Marshal.GetLastWin32Error()} (round={painted} roundError={roundError})");
+        if (!alphaLogged)
+        {
+            alphaLogged = true;
+            LogAlpha(surfaceBits, blended);
+        }
         SelectObject(layer, old);
         DeleteObject(region);
         DeleteDC(layer);
+    }
+
+    private bool alphaLogged;
+
+    /// <summary>
+    /// Logs the alpha bytes of a few key pixels once, so a wrong mask shows up in crash.log even without a
+    /// screenshot: corner should be 0 (transparent), edge-padding and centre 255 (opaque).
+    /// </summary>
+    private void LogAlpha(nint dibBits, bool blended)
+    {
+        if (dibBits == 0) { App.Log($"pill: alpha probe blended={blended} no dib bits"); return; }
+        // Bytes at offset 3 of each BGRA pixel are its alpha. Middle row: left padding, centre, right padding.
+        var row = Height / 2 * width * 4;
+        byte Read(int x) => Marshal.ReadByte(dibBits, row + x * 4 + 3);
+        var alpha = Read;
+        App.Log($"pill: alpha probe blended={blended} topLeft={(int)Marshal.ReadByte(dibBits, 3)} padding={alpha(5)} centre={alpha(width / 2)} rightPad={alpha(width - 5)} topRight={(int)Marshal.ReadByte(dibBits, width * 4 - 1)}");
     }
 
     private void DrawIcon(nint dc)
