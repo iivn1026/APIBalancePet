@@ -68,9 +68,6 @@ public partial class App : Application
         model = new AppModel(preview);
         Log("stage: model created, accounts=" + model.States.Count);
         if (preview) model.SeedPreview();
-        // Installed now, before any window exists, so a display change is not missed. This event follows the
-        // primary screen; changes on other screens are covered by WM_DISPLAYCHANGE in LayeredPill.
-        Microsoft.UI.Windowing.DisplayArea.Primary.Changed += (_, _) => dispatcher.TryEnqueue(OnDisplayChanged);
         pill = new LayeredPill();
         // Left click opens the balance panel; right click shows the same items as a Win32 popup menu.
         pill.Clicked += () => dispatcher.TryEnqueue(ShowPanel);
@@ -103,7 +100,7 @@ public partial class App : Application
     {
         var areas = new List<(int, int, int, int)>();
         var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+        EnumDisplayMonitors(0, 0, (monitor, dc, rect, data) =>
         {
             if (GetMonitorInfoW(monitor, ref info))
             {
@@ -117,16 +114,12 @@ public partial class App : Application
         return areas;
     }
 
-    private void OnDisplayChanged() => Rehome("display changed");
-
-    private void OnPillSurfaceChanged() => Rehome("surface reset");
-
     /// <summary>
     /// Re-checks the remembered position after anything that can change the screen layout or replace what is
     /// on screen (Explorer restart, unlock, display settings). A saved spot inside a current work area is kept
     /// as is; one that no longer is gets moved into the nearest work area.
     /// </summary>
-    private void Rehome(string reason)
+    private void OnPillSurfaceChanged()
     {
         if (pill is null || model is null) return;
         var saved = model.Settings.Bar;
@@ -135,12 +128,11 @@ public partial class App : Application
         var (x, y) = PillPlacement.Resolve(text.Width, PillPlacement.Height, (saved.X, saved.Y), WorkAreas());
         if ((int)Math.Round(saved.X) == x && (int)Math.Round(saved.Y) == y)
         {
-            // Still the right spot. Re-presenting at the same place is a no-op unless the surface was lost,
-            // in which case App.PlacePill forces a fresh UpdateLayeredWindow.
-            if (reason == "surface reset") { App.Log($"pill: {reason}, position unchanged at {x},{y}"); pill.Repaint(); }
+            App.Log($"pill: surface reset, position unchanged at {x},{y}");
+            pill.Repaint();
             return;
         }
-        App.Log($"pill: {reason}, moved from {saved.X},{saved.Y} to {x},{y} work={string.Join(" ", WorkAreas().Select(a => $"{a.Left},{a.Top},{a.Right},{a.Bottom}"))}");
+        App.Log($"pill: surface reset, moved from {saved.X},{saved.Y} to {x},{y} work={string.Join(" ", WorkAreas().Select(a => $"{a.Left},{a.Top},{a.Right},{a.Bottom}"))}");
         pill.Restore(x, y);
     }
 

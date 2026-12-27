@@ -346,7 +346,7 @@ public sealed class LayeredPill
         var rect = new Rect { Left = x, Top = y, Right = x + width, Bottom = y + Height };
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         var monitor = MonitorFromRect(ref rect, 2 /* MONITOR_DEFAULTTONEAREST */);
-        if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
         if (GetWindowRect(hwnd, out var current) && current.Left == rect.Left && current.Top == rect.Top) return;
         SetWindowPos(hwnd, 0, rect.Left, rect.Top, 0, 0, SwpNoActivate | SwpNoZOrder | SwpNoSize);
     }
@@ -358,7 +358,7 @@ public sealed class LayeredPill
         if (!GetWindowRect(hwnd, out var rect)) return;
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
-        if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+        if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
         SetWindowPos(hwnd, 0, rect.Left, rect.Top, width, Height, SwpNoActivate | SwpNoZOrder);
         targetX = rect.Left;
         targetY = rect.Top;
@@ -401,7 +401,7 @@ public sealed class LayeredPill
             slideWidth = 0;
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
             var monitor = MonitorFromRect(ref rect, 2 /* nearest */);
-            if (monitor != 0 && GetMonitorInfoW(monitor, ref info)) Fit(ref rect, info.Work);
+            if (monitor != 0 && GetMonitorInfo(monitor, ref info)) Fit(ref rect, info.Work);
         }
         Present(rect.Left, rect.Top);
     }

@@ -18,9 +18,9 @@ public static class PillPlacement
     /// right edge as from the bottom. A saved position keeps its place when it is still inside a
     /// work area, and is otherwise moved to the nearest spot fully inside the nearest work area.
     /// </summary>
-    public static (int X, int Y) Resolve(int width, int height, (double X, double Y)? saved, ReadOnlySpan<(int Left, int Top, int Right, int Bottom)> workAreas)
+    public static (int X, int Y) Resolve(int width, int height, (double X, double Y)? saved, IReadOnlyList<(int Left, int Top, int Right, int Bottom)> workAreas)
     {
-        if (workAreas.IsEmpty) return ((int)Math.Round(saved?.X ?? 0), (int)Math.Round(saved?.Y ?? 0));
+        if (workAreas.Count == 0) return ((int)Math.Round(saved?.X ?? 0), (int)Math.Round(saved?.Y ?? 0));
         var primary = Cast(workAreas[0]);
         if (saved is not { } position || double.IsNaN(position.X) || double.IsNaN(position.Y)
             || double.IsInfinity(position.X) || double.IsInfinity(position.Y))
