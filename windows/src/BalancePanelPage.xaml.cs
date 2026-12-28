@@ -8,13 +8,15 @@ public sealed partial class BalancePanelPage : Page
 {
     private AppModel? model;
     private Action? openSettings;
+    private Action? closeWindow;
 
     public BalancePanelPage() => InitializeComponent();
 
-    public void Configure(AppModel model, Action openSettings, bool showHeader)
+    public void Configure(AppModel model, Action openSettings, bool showHeader, Action? closeWindow = null)
     {
         this.model = model;
         this.openSettings = openSettings;
+        this.closeWindow = closeWindow;
         RefreshButton.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
         model.AccountsChanged += (_, _) => Reload();
         model.PropertyChanged += (_, e) =>
@@ -51,7 +53,6 @@ public sealed partial class BalancePanelPage : Page
     /// <summary>Closes only the balance card. The floating pill and background refresh keep running; the app itself is quit from the pill's right-click menu.</summary>
     private void Quit_Click(object sender, RoutedEventArgs e)
     {
-        // Page.Window (the WinUI property) is the host window; Window is also the name of the WinUI type here.
-        this.Window?.Close();
+        closeWindow?.Invoke();
     }
 }

@@ -166,7 +166,7 @@ public partial class App : Application
         if (panel is null || panel.Content is not BalancePanelPage)
         {
             var page = new BalancePanelPage();
-            page.Configure(model, ShowSettings, showHeader: true);
+            page.Configure(model, ShowSettings, showHeader: true, closeWindow: ClosePanel);
             panel = new Window { Title = "API 余额", Content = page };
             panel.Closed += (_, _) => panel = null;
             panel.AppWindow.Resize(new Windows.Graphics.SizeInt32(380, 520));
@@ -175,6 +175,9 @@ public partial class App : Application
     }
 
     private Window? panel;
+
+    /// <summary>Closes the balance card only; the pill and background refresh stay alive.</summary>
+    private void ClosePanel() => panel?.Close();
 
     /// <summary>
     /// Acts on the pill's right-click menu. The menu itself is shown on the pill's own window thread (see
