@@ -51,6 +51,7 @@ public sealed partial class BalancePanelPage : Page
     /// <summary>Closes only the balance card. The floating pill and background refresh keep running; the app itself is quit from the pill's right-click menu.</summary>
     private void Quit_Click(object sender, RoutedEventArgs e)
     {
-        if (Window is not null) Window.Close();
+        // Page.Window (the WinUI property) is the host window; Window is also the name of the WinUI type here.
+        this.Window?.Close();
     }
 }
