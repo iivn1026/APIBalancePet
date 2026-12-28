@@ -2,8 +2,8 @@
 
 一个轻量的 API 余额状态栏工具，原生实现：macOS 用 SwiftUI 菜单栏应用，Windows 用 WinUI 3 任务栏余额条。
 
-- v1.0.0：Windows 端桌宠（Python 实现，与 v4.0 的原 Python / Qt 实现一并保留在 tag `v3.0.0` 中）。
-- v4.0：两端均为状态栏设计，使用各平台原生框架重写，原 Python / Qt 实现归档在 tag `v3.0.0`。
+- v1.0.0：Windows 端桌宠（Python 实现）。
+- v3.0.0：两端均为状态栏设计，使用各平台原生框架重写（macOS SwiftUI 菜单栏应用、Windows WinUI 3 任务栏余额条）。
 
 ## 功能
 
@@ -132,7 +132,7 @@ swift build -c release
 
 ### Windows
 
-WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-4.0.0-win-x64.zip` 与校验文件；本地 Windows 环境：
+WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-3.0.0-win-x64.zip` 与校验文件；本地 Windows 环境：
 
 ```powershell
 cd windows

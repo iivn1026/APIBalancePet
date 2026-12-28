@@ -17,7 +17,7 @@
     <LangVersion>latest</LangVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>APIBalancePet</AssemblyName>
-    <Version>4.0.0</Version>
+    <Version>3.0.0</Version>
     <EnableMsixTooling>true</EnableMsixTooling>
     <DefaultLanguage>zh-CN</DefaultLanguage>
   </PropertyGroup>
