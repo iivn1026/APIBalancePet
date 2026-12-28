@@ -168,16 +168,33 @@ public partial class App : Application
             var page = new BalancePanelPage();
             page.Configure(model, ShowSettings, showHeader: true, closeWindow: ClosePanel);
             panel = new Window { Title = "API 余额", Content = page };
-            panel.Closed += (_, _) => panel = null;
+            panel.Closed += (_, _) =>
+            {
+                // Only reached when the window was closed for real (app quitting); a normal close is intercepted.
+                App.Log("panel closed for real");
+                panel = null;
+            };
             panel.AppWindow.Resize(new Windows.Graphics.SizeInt32(380, 520));
+            // WinUI exits the process when its last window closes, and the pill is a Win32 tool window it does
+            // not count. So closing the card (title-bar X or the footer button) is turned into hiding it: the
+            // pill and background refresh keep running, and the card comes back with its state on the next click.
+            // (Only while the pill exists: a process without it has nothing left to keep alive.)
+            panel.AppWindow.Closing += (_, e) =>
+            {
+                if (quitting || pill is null) return;
+                e.Cancel = true;
+                panel?.AppWindow.Hide();
+            };
         }
+        panel.AppWindow.Show();
         panel.Activate();
     }
 
     private Window? panel;
+    private bool quitting;
 
-    /// <summary>Closes the balance card only; the pill and background refresh stay alive.</summary>
-    private void ClosePanel() => panel?.Close();
+    /// <summary>Hides the balance card only; the pill and background refresh stay alive.</summary>
+    private void ClosePanel() => panel?.AppWindow.Hide();
 
     /// <summary>
     /// Acts on the pill's right-click menu. The menu itself is shown on the pill's own window thread (see
@@ -207,8 +224,10 @@ public partial class App : Application
 
     public void Quit()
     {
+        quitting = true;
         model?.Dispose();
         pill?.Dispose();
+        pill = null;
         Exit();
     }
 
