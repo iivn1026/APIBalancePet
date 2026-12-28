@@ -48,8 +48,9 @@ public sealed partial class BalancePanelPage : Page
 
     private void Settings_Click(object sender, RoutedEventArgs e) => openSettings?.Invoke();
 
+    /// <summary>Closes only the balance card. The floating pill and background refresh keep running; the app itself is quit from the pill's right-click menu.</summary>
     private void Quit_Click(object sender, RoutedEventArgs e)
     {
-        if (Application.Current is App app) app.Quit();
+        if (Window is not null) Window.Close();
     }
 }

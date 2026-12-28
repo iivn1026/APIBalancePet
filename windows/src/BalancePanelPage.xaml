@@ -116,7 +116,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button Content="管理连接…" Style="{StaticResource SubtleButtonStyle}" Click="Settings_Click" />
-            <Button Grid.Column="1" Content="退出" Style="{StaticResource SubtleButtonStyle}" Click="Quit_Click" />
+            <Button Grid.Column="1" Content="关闭" Style="{StaticResource SubtleButtonStyle}" Click="Quit_Click" />
         </Grid>
     </Grid>
 </Page>
