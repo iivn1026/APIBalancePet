@@ -97,6 +97,8 @@ public class BalanceParserTests
 
 public class DeepSeekTests
 {
+    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;
+
     [Fact]
     public void BalanceInfosGiveCnyWalletBalanceIncludingGrantedCredit()
     {

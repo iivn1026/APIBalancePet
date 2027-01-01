@@ -31,12 +31,12 @@ public sealed class Account
 /// <summary>Connections offered as ready-made presets in the settings window.</summary>
 public static class AccountPresets
 {
-    /// A DeepSeek connection: address, path, name, and a threshold in CNY/USD alike (5 by default).
+    /// A DeepSeek connection: address, path, and name; the API Key is left for the user, threshold defaults to 5.
     public static Account DeepSeek(string name) => new()
     {
         Name = name,
-        Address = DeepSeek.Address,
-        ApiPath = DeepSeek.BalancePath,
+        Address = ApiBalancePet.DeepSeek.Address,
+        ApiPath = ApiBalancePet.DeepSeek.BalancePath,
     };
 }
 

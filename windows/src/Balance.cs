@@ -48,11 +48,12 @@ public static class DeepSeek
         foreach (var info in infos.EnumerateArray())
         {
             if (info.ValueKind != JsonValueKind.Object) continue;
-            if (!TryDecimal(info, "total_balance", out var total)) continue;
+            var total = BalanceParser.Decimal(info, "total_balance");
+            if (total is null) continue;
             string? currency = info.TryGetProperty("currency", out var currencyElement) &&
                                currencyElement.ValueKind == JsonValueKind.String &&
                                currencyElement.GetString() is { Length: > 0 } text ? text.Trim().ToUpperInvariant() : "USD";
-            return new BalanceSnapshot(total, currency, BalanceKind.Wallet, false, [], now);
+            return new BalanceSnapshot(total.Value, currency, BalanceKind.Wallet, false, [], now);
         }
         return null;
     }
