@@ -40,6 +40,9 @@
                     <TextBlock Text="余额偏低" Visibility="{x:Bind LowBadge}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="HotPink" />
                     <ItemsControl ItemsSource="{x:Bind Models}" ItemTemplate="{StaticResource ModelRowTemplate}" />
+                    <TextBlock Text="DeepSeek 接口只返回余额，不提供模型用量" Visibility="{x:Bind NoUsageNote}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Border>
         </DataTemplate>

@@ -169,6 +169,10 @@ struct AccountCard: View {
             if let snapshot = state.snapshot, !snapshot.models.isEmpty {
                 UsageList(models: snapshot.models, isExpanded: isExpanded, toggle: toggleUsage,
                           periodTitle: model.showsUsage ? model.usagePeriod.title : nil)
+            } else if state.snapshot != nil, account.isDeepSeek, model.showsUsage {
+                Text("DeepSeek 接口只返回余额，不提供模型用量")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
         }
         .padding(12)

@@ -35,6 +35,7 @@ public sealed class AccountState : INotifyPropertyChanged
             Raise(nameof(LowBadge));
             Raise(nameof(AmountBrush));
             Raise(nameof(Models));
+            Raise(nameof(NoUsageNote));
         }
     }
 
@@ -90,6 +91,9 @@ public sealed class AccountState : INotifyPropertyChanged
 
     public IReadOnlyList<ModelRow> Models =>
         snapshot?.Models.Select(m => new ModelRow(m)).ToList() ?? [];
+
+    /// True for a DeepSeek connection with a balance loaded: its /user/balance endpoint returns no model usage.
+    public Visibility NoUsageNote => Account.IsDeepSeek && snapshot is not null ? Visibility.Visible : Visibility.Collapsed;
 
     public Brush AmountBrush => Low
         ? new SolidColorBrush(Microsoft.UI.Colors.HotPink)
