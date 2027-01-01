@@ -143,7 +143,10 @@ public enum DeepSeek {
     public static func isBalanceRequest(address: String, apiPath: String) -> Bool {
         guard let url = try? Endpoint.build(address: address, apiPath: apiPath),
               let host = url.host?.lowercased(), host == Self.host else { return false }
-        return url.path == balancePath
+        // Endpoint.build replaces the address's own path with apiPath; a trailing slash is tolerated.
+        var path = url.path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        return path == balancePath
     }
 
     /// Reads DeepSeek's get-user-balance payload:

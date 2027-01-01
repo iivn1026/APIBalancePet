@@ -70,6 +70,11 @@ final class BalanceTests: XCTestCase {
         XCTAssertNotNil(URLComponents(url: try BalanceService.request(for: generic, period: .day).url!, resolvingAgainstBaseURL: false)!.query)
         // Host is only matched for DeepSeek's own balance path.
         XCTAssertFalse(AccountDraft(name: "x", address: "https://api.deepseek.com", apiPath: "/v1/usage").isDeepSeek)
+        // Trailing slash and an address that carries its own path still resolve to DeepSeek's balance endpoint.
+        XCTAssertTrue(DeepSeek.isBalanceRequest(address: "https://API.deepseek.com/", apiPath: "/user/balance/"))
+        XCTAssertTrue(DeepSeek.isBalanceRequest(address: "https://api.deepseek.com/v1", apiPath: "/user/balance"))
+        let viaPath = try! Endpoint.build(address: "https://api.deepseek.com/v1", apiPath: "/user/balance")
+        XCTAssertEqual(viaPath.absoluteString, "https://api.deepseek.com/user/balance")
     }
 
     func testDeepSeekFetchUsesBalanceEndpoint() async throws {

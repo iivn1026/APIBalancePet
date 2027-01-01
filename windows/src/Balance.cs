@@ -25,15 +25,9 @@ public static class DeepSeek
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri)) return false;
         if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
         if (!string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase)) return false;
-        return string.Equals(NormalizePath(uri.AbsolutePath), BalancePath, StringComparison.Ordinal);
-    }
-
-    /// <summary>DeepSeek's balance API is a bare host plus /user/balance; strip any trailing slash in the configured path.</summary>
-    public static string NormalizePath(string path)
-    {
-        var trimmed = path.Trim();
-        while (trimmed.Length > 1 && trimmed.EndsWith('/')) trimmed = trimmed[..^1];
-        return trimmed.Length == 0 ? BalancePath : trimmed;
+        // Endpoint.Build replaces the address's own path with apiPath, so the effective request path is apiPath.
+        var path = apiPath.Trim().TrimEnd('/');
+        return path.Length > 0 && string.Equals(path, BalancePath, StringComparison.Ordinal);
     }
 
     /// <summary>
