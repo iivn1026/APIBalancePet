@@ -43,6 +43,14 @@ public struct AccountDraft: Identifiable, Equatable {
     public var summary: String {
         address.trimmingCharacters(in: .whitespaces).isEmpty ? "尚未配置地址" : address
     }
+
+    /// True when this connection queries DeepSeek's own /user/balance endpoint (it reports balance only, no per-model usage).
+    public var isDeepSeek: Bool { DeepSeek.isBalanceRequest(address: address, apiPath: apiPath) }
+
+    /// A DeepSeek connection preset: address, path, and name.
+    public static func deepSeek(name: String) -> AccountDraft {
+        AccountDraft(name: name, address: DeepSeek.address, apiPath: DeepSeek.balancePath)
+    }
 }
 
 public struct SettingsDraft: Equatable {

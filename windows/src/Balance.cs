@@ -12,6 +12,52 @@ public sealed record BalanceSnapshot(
 
 public sealed class BalanceException(string message) : Exception(message);
 
+/// <summary>DeepSeek serves its account balance from a fixed path and a fixed response shape.</summary>
+public static class DeepSeek
+{
+    public const string Host = "api.deepseek.com";
+    public const string Address = "https://api.deepseek.com";
+    public const string BalancePath = "/user/balance";
+
+    /// <summary>True when an address and path point at DeepSeek's balance endpoint (host case-insensitive, path exact after trimming).</summary>
+    public static bool IsBalanceRequest(string address, string apiPath)
+    {
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase)) return false;
+        return string.Equals(NormalizePath(uri.AbsolutePath), BalancePath, StringComparison.Ordinal);
+    }
+
+    /// <summary>DeepSeek's balance API is a bare host plus /user/balance; strip any trailing slash in the configured path.</summary>
+    public static string NormalizePath(string path)
+    {
+        var trimmed = path.Trim();
+        while (trimmed.Length > 1 && trimmed.EndsWith('/')) trimmed = trimmed[..^1];
+        return trimmed.Length == 0 ? BalancePath : trimmed;
+    }
+
+    /// <summary>
+    /// Reads DeepSeek's get-user-balance payload:
+    /// {"is_available": true, "balance_infos": [{"currency":"CNY","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}.
+    /// total_balance already includes granted credit. When both CNY and USD entries exist the first one is shown; mixing currencies is never done.
+    /// </summary>
+    public static BalanceSnapshot? TryParse(JsonElement root, DateTimeOffset now)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (!root.TryGetProperty("balance_infos", out var infos) || infos.ValueKind != JsonValueKind.Array) return null;
+        foreach (var info in infos.EnumerateArray())
+        {
+            if (info.ValueKind != JsonValueKind.Object) continue;
+            if (!TryDecimal(info, "total_balance", out var total)) continue;
+            string? currency = info.TryGetProperty("currency", out var currencyElement) &&
+                               currencyElement.ValueKind == JsonValueKind.String &&
+                               currencyElement.GetString() is { Length: > 0 } text ? text.Trim().ToUpperInvariant() : "USD";
+            return new BalanceSnapshot(total, currency, BalanceKind.Wallet, false, [], now);
+        }
+        return null;
+    }
+}
+
 /// Parses the compatible balance response. Numbers are read as decimals, never doubles,
 /// and list-price fields (`cost`, `total_cost`) are ignored in favour of `actual_cost`.
 public static class BalanceParser
@@ -34,6 +80,9 @@ public static class BalanceParser
                       unitElement.GetString() is { Length: > 0 } text ? text : "USD";
         var models = ParseModels(root);
         var now = DateTimeOffset.Now;
+
+        // DeepSeek answers in its own shape: balance_infos, amounts as strings, no unit field.
+        if (DeepSeek.TryParse(root, now) is { } deepSeek) return deepSeek;
 
         if (TryDecimal(root, "balance", out var balance))
             return new BalanceSnapshot(balance, unit, BalanceKind.Wallet, false, models, now);

@@ -9,6 +9,91 @@ final class BalanceTests: XCTestCase {
         XCTAssertEqual(snapshot.unit, "USD")
     }
 
+    func testDeepSeekBalanceInfos() throws {
+        let payload: [String: Any] = [
+            "is_available": true,
+            "balance_infos": [
+                ["currency": "CNY", "total_balance": "110.00", "granted_balance": "10.00", "topped_up_balance": "100.00"],
+            ],
+        ]
+        let snapshot = try BalanceParser.parse(payload)
+        XCTAssertEqual(snapshot.kind, .wallet)
+        XCTAssertEqual(snapshot.amount, Decimal(string: "110.00"))
+        XCTAssertEqual(snapshot.unit, "CNY")
+        XCTAssertFalse(snapshot.unlimited)
+        XCTAssertTrue(snapshot.models.isEmpty)
+    }
+
+    func testDeepSeekPicksUsdEntryWhenOnlyUsdIsPresent() throws {
+        let payload: [String: Any] = [
+            "is_available": false,
+            "balance_infos": [
+                ["currency": "USD", "total_balance": "0.03", "granted_balance": "0.00", "topped_up_balance": "0.03"],
+            ],
+        ]
+        let snapshot = try BalanceParser.parse(payload)
+        XCTAssertEqual(snapshot.amount, Decimal(string: "0.03"))
+        XCTAssertEqual(snapshot.unit, "USD")
+    }
+
+    func testDeepSeekFirstEntryWinsWhenBothCurrenciesAppear() throws {
+        let payload: [String: Any] = [
+            "balance_infos": [
+                ["currency": "CNY", "total_balance": "20.50"],
+                ["currency": "USD", "total_balance": "3.10"],
+            ],
+        ]
+        let snapshot = try BalanceParser.parse(payload)
+        XCTAssertEqual(snapshot.unit, "CNY")
+        XCTAssertEqual(snapshot.amount, Decimal(string: "20.50"))
+    }
+
+    func testDeepSeekRejectsPayloadWithoutUsableBalance() {
+        XCTAssertThrowsError(try BalanceParser.parse(["is_available": true, "balance_infos": []]))
+        XCTAssertThrowsError(try BalanceParser.parse(["is_available": true, "balance_infos": [["currency": "CNY", "total_balance": "abc"]]]))
+        XCTAssertThrowsError(try BalanceParser.parse(["is_available": true]))
+    }
+
+    func testDeepSeekRequestShape() throws {
+        let draft = AccountDraft.deepSeek(name: "DeepSeek")
+        XCTAssertEqual(draft.address, "https://api.deepseek.com")
+        XCTAssertEqual(draft.apiPath, "/user/balance")
+        XCTAssertTrue(draft.isDeepSeek)
+        let request = try BalanceService.request(for: draft, period: .week)
+        let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+        XCTAssertEqual(components.host, "api.deepseek.com")
+        XCTAssertEqual(components.path, "/user/balance")
+        XCTAssertNil(components.query)   // /user/balance takes no date range
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer ")
+        // A normal compatible endpoint keeps the range query.
+        let generic = AccountDraft(name: "t", address: "https://example.com", apiPath: "/v1/usage", key: "k")
+        XCTAssertNotNil(URLComponents(url: try BalanceService.request(for: generic, period: .day).url!, resolvingAgainstBaseURL: false)!.query)
+        // Host is only matched for DeepSeek's own balance path.
+        XCTAssertFalse(AccountDraft(name: "x", address: "https://api.deepseek.com", apiPath: "/v1/usage").isDeepSeek)
+    }
+
+    func testDeepSeekFetchUsesBalanceEndpoint() async throws {
+        URLProtocolStub.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.deepseek.com/user/balance")
+            return (200, Data(#"{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}"#.utf8))
+        }
+        let draft = AccountDraft.deepSeek(name: "DeepSeek")
+        var copy = draft
+        copy.key = "sk-test-placeholder"
+        let snapshot = try await BalanceService.fetch(copy, period: .day, session: URLProtocolStub.session)
+        XCTAssertEqual(snapshot.amount, Decimal(string: "110.00"))
+        XCTAssertEqual(snapshot.unit, "CNY")
+        // DeepSeek rejects bad keys with HTTP 401, which surfaces as the key-rejected message.
+        URLProtocolStub.handler = { _ in (401, Data(#"{"error":{"message":"Authentication Fails","type":"authentication_error","code":"authentication_error"}}"#.utf8)) }
+        do {
+            _ = try await BalanceService.fetch(copy, period: nil, session: URLProtocolStub.session)
+            XCTFail("expected keyRejected")
+        } catch let error as BalanceError {
+            XCTAssertEqual(error, .keyRejected)
+            XCTAssertEqual(error.message, "API Key 无效，请检查设置。")
+        }
+    }
+
     func testWalletZeroIsValid() throws {
         let snapshot = try BalanceParser.parse(["balance": 0])
         XCTAssertEqual(snapshot.amount, 0)

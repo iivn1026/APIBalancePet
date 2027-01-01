@@ -22,6 +22,22 @@ public sealed class Account
     }
 
     public Account Clone() => (Account)MemberwiseClone();
+
+    /// True when this connection queries DeepSeek's own /user/balance endpoint (it reports balance only, no per-model usage).
+    [JsonIgnore]
+    public bool IsDeepSeek => DeepSeek.IsBalanceRequest(Address, ApiPath);
+}
+
+/// <summary>Connections offered as ready-made presets in the settings window.</summary>
+public static class AccountPresets
+{
+    /// A DeepSeek connection: address, path, name, and a threshold in CNY/USD alike (5 by default).
+    public static Account DeepSeek(string name) => new()
+    {
+        Name = name,
+        Address = DeepSeek.Address,
+        ApiPath = DeepSeek.BalancePath,
+    };
 }
 
 public sealed class AppSettings

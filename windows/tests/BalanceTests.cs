@@ -95,6 +95,85 @@ public class BalanceParserTests
     }
 }
 
+public class DeepSeekTests
+{
+    [Fact]
+    public void BalanceInfosGiveCnyWalletBalanceIncludingGrantedCredit()
+    {
+        var snapshot = BalanceParser.Parse(Json("""
+            {"is_available": true, "balance_infos": [
+              {"currency": "CNY", "total_balance": "110.00", "granted_balance": "10.00", "topped_up_balance": "100.00"}
+            ]}
+            """));
+        Assert.Equal(110.00m, snapshot.Amount);
+        Assert.Equal("CNY", snapshot.Unit);
+        Assert.Equal(BalanceKind.Wallet, snapshot.Kind);
+        Assert.False(snapshot.Unlimited);
+        Assert.Empty(snapshot.Models);
+    }
+
+    [Fact]
+    public void UsdEntryIsUsedWhenItIsTheOneReported()
+    {
+        var snapshot = BalanceParser.Parse(Json("""
+            {"is_available": false, "balance_infos": [{"currency": "USD", "total_balance": "0.03", "granted_balance": "0.00", "topped_up_balance": "0.03"}]}
+            """));
+        Assert.Equal(0.03m, snapshot.Amount);
+        Assert.Equal("USD", snapshot.Unit);
+    }
+
+    [Fact]
+    public void FirstCurrencyEntryWinsAndCurrenciesAreNeverMixed()
+    {
+        var snapshot = BalanceParser.Parse(Json("""
+            {"balance_infos": [{"currency": "CNY", "total_balance": "20.50"}, {"currency": "USD", "total_balance": "3.10"}]}
+            """));
+        Assert.Equal("CNY", snapshot.Unit);
+        Assert.Equal(20.50m, snapshot.Amount);
+    }
+
+    [Theory]
+    [InlineData("""{"is_available": true, "balance_infos": []}""")]
+    [InlineData("""{"is_available": true, "balance_infos": [{"currency": "CNY", "total_balance": "abc"}]}""")]
+    [InlineData("""{"is_available": true}""")]
+    public void DeepSeekPayloadWithoutUsableBalanceIsRejected(string json) =>
+        Assert.Throws<BalanceException>(() => BalanceParser.Parse(Json(json)));
+
+    [Fact]
+    public void DeepSeekRequestDropsDateRangeAndKeepsBearer()
+    {
+        using var service = new BalanceService();
+        var uri = service.RequestUri("https://api.deepseek.com", DeepSeek.BalancePath, UsagePeriod.Week);
+        Assert.Equal("https://api.deepseek.com/user/balance", uri.AbsoluteUri);
+        Assert.Equal("", uri.Query);
+        var generic = service.RequestUri("https://example.com", "/v1/usage", UsagePeriod.Week);
+        Assert.Contains("days=7", generic.Query);
+    }
+
+    [Fact]
+    public void OnlyDeepSeekOwnBalancePathIsTreatedAsDeepSeek()
+    {
+        Assert.True(DeepSeek.IsBalanceRequest("https://api.deepseek.com", "/user/balance"));
+        Assert.True(DeepSeek.IsBalanceRequest("https://API.deepseek.com/", "/user/balance/"));
+        Assert.False(DeepSeek.IsBalanceRequest("https://api.deepseek.com", "/v1/usage"));
+        Assert.False(DeepSeek.IsBalanceRequest("https://example.com", "/user/balance"));
+        Assert.False(DeepSeek.IsBalanceRequest("http://api.deepseek.com", "/user/balance"));
+    }
+
+    [Fact]
+    public void PresetFillsAddressPathAndName()
+    {
+        var account = AccountPresets.DeepSeek("DeepSeek");
+        Assert.Equal("https://api.deepseek.com", account.Address);
+        Assert.Equal("/user/balance", account.ApiPath);
+        Assert.True(account.IsDeepSeek);
+        Assert.Equal(5m, account.Threshold);
+        Assert.Equal("", account.ProtectedKey);
+        Assert.Equal("https://api.deepseek.com/user/balance",
+            Endpoint.Build(account.Address, account.ApiPath).AbsoluteUri);
+    }
+}
+
 public class EndpointTests
 {
     [Fact]

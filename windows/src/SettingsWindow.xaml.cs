@@ -76,6 +76,7 @@ public sealed partial class SettingsWindow : Window
         EnabledSwitch.IsOn = account.Enabled;
         MenuBarSwitch.IsOn = account.Id == draft.MenuBarAccountId;
         ThresholdBox.Value = (double)account.Threshold;
+        DeepSeekHint.Visibility = account.IsDeepSeek ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// Writes editor controls back into the selected account.
@@ -204,6 +205,21 @@ public sealed partial class SettingsWindow : Window
     {
         PushEditor();
         var account = new Account { Name = $"连接 {draft.Accounts.Count + 1}" };
+        if (!draft.Accounts.Any(a => a.Id == draft.MenuBarAccountId)) draft.MenuBarAccountId = account.Id;
+        draft.Accounts.Add(account);
+        selection = account.Id;
+        LoadEditor();
+        RefreshList();
+        MarkEdited();
+    }
+
+    /// Adds a ready-made DeepSeek connection: name, address and balance path filled in; only the API Key is left for the user.
+    private void AddDeepSeek_Click(object sender, RoutedEventArgs e)
+    {
+        PushEditor();
+        var name = "DeepSeek";
+        if (draft.Accounts.Any(a => a.Name == name)) name = $"DeepSeek {draft.Accounts.Count + 1}";
+        var account = AccountPresets.DeepSeek(name);
         if (!draft.Accounts.Any(a => a.Id == draft.MenuBarAccountId)) draft.MenuBarAccountId = account.Id;
         draft.Accounts.Add(account);
         selection = account.Id;

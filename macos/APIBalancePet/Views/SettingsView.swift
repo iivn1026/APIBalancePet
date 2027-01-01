@@ -87,6 +87,10 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
                 Text("路径从站点根目录开始；地址中的路径会被替换，留空使用 /v1/usage。")
                     .font(.caption).foregroundStyle(.secondary)
+                if draft.accounts[index].isDeepSeek {
+                    Text("DeepSeek 的余额接口是 /user/balance，只返回余额（CNY/USD），不提供模型用量。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     if keyVisible {
                         TextField("API Key", text: $draft.accounts[index].key)
@@ -178,6 +182,10 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.regular)
                     .help("添加连接")
+                    Button("DeepSeek", action: addDeepSeekAccount)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                        .help("添加 DeepSeek 连接（地址 https://api.deepseek.com，路径 /user/balance）")
                     Button(role: .destructive, action: removeSelected) {
                         Label("删除连接", systemImage: "minus")
                             .labelStyle(.iconOnly)
@@ -227,6 +235,17 @@ struct SettingsView: View {
     private func addAccount() {
         var account = AccountDraft()
         account.name = "连接 \(draft.accounts.count + 1)"
+        account.showsInMenuBar = !draft.accounts.contains(where: \.showsInMenuBar)
+        draft.accounts.append(account)
+        selection = account.id
+        tab = .connections
+    }
+
+    /// Adds a ready-made DeepSeek connection: name, address and balance path filled in; only the API Key is left for the user.
+    private func addDeepSeekAccount() {
+        var name = "DeepSeek"
+        if draft.accounts.contains(where: { $0.name == name }) { name = "DeepSeek \(draft.accounts.count + 1)" }
+        var account = AccountDraft.deepSeek(name: name)
         account.showsInMenuBar = !draft.accounts.contains(where: \.showsInMenuBar)
         draft.accounts.append(account)
         selection = account.id

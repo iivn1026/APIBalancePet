@@ -133,6 +133,34 @@ public enum BalanceNumbers {
     }
 }
 
+/// DeepSeek serves its account balance from a fixed path and a fixed response shape.
+public enum DeepSeek {
+    public static let host = "api.deepseek.com"
+    public static let address = "https://api.deepseek.com"
+    public static let balancePath = "/user/balance"
+
+    /// True when an address and path point at DeepSeek's balance endpoint (host case-insensitive, path exact after trimming).
+    public static func isBalanceRequest(address: String, apiPath: String) -> Bool {
+        guard let url = try? Endpoint.build(address: address, apiPath: apiPath),
+              let host = url.host?.lowercased(), host == Self.host else { return false }
+        return url.path == balancePath
+    }
+
+    /// Reads DeepSeek's get-user-balance payload:
+    /// {"is_available": true, "balance_infos": [{"currency":"CNY","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}.
+    /// total_balance already includes granted credit. When both CNY and USD entries exist the first one is shown; currencies are never mixed.
+    public static func parse(_ root: [String: Any], now: Date) -> BalanceSnapshot? {
+        guard let infos = root["balance_infos"] as? [[String: Any]] else { return nil }
+        for info in infos {
+            guard let total = BalanceNumbers.decimal(info["total_balance"]) else { continue }
+            let currency = (info["currency"] as? String)?.trimmingCharacters(in: .whitespaces).uppercased()
+            let unit = (currency?.isEmpty == false ? currency! : "USD")
+            return BalanceSnapshot(amount: total, unit: unit, kind: .wallet, unlimited: false, models: [], fetchedAt: now)
+        }
+        return nil
+    }
+}
+
 public enum BalanceParser {
     /// Parses the compatible response structure. The payload may wrap everything in `data`.
     public static func parse(_ payload: Any, unitFallback: String = "USD", now: Date = Date()) throws -> BalanceSnapshot {
@@ -142,6 +170,8 @@ public enum BalanceParser {
         if let valid = root["isValid"], isFalse(valid) {
             throw BalanceError.keyRejected
         }
+        // DeepSeek answers in its own shape: balance_infos, amounts as strings, no unit field.
+        if let deepSeek = DeepSeek.parse(root, now: now) { return deepSeek }
         let mode = root["mode"] as? String
         let unit = (root["unit"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? unitFallback
         let models = parseModels(root["model_stats"])

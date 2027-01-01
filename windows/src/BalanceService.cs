@@ -53,7 +53,8 @@ public sealed class BalanceService : IDisposable
     public Uri RequestUri(string address, string apiPath, UsagePeriod? period)
     {
         var uri = Endpoint.Build(address, apiPath);
-        if (period is null) return uri;
+        // DeepSeek's /user/balance takes no date range; the date parameters belong to the stats-style API only.
+        if (period is null || DeepSeek.IsBalanceRequest(address, apiPath)) return uri;
         var (start, end) = period.Value.Window();
         var separator = string.IsNullOrEmpty(uri.Query) ? "?" : "&";
         return new Uri(uri.AbsoluteUri + separator +

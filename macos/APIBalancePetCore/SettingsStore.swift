@@ -41,6 +41,9 @@ public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
         key = ""
     }
 
+    /// True when this connection queries DeepSeek's own /user/balance endpoint (it reports balance only, no per-model usage).
+    public var isDeepSeek: Bool { DeepSeek.isBalanceRequest(address: address, apiPath: apiPath) }
+
     public init(id: UUID = UUID(), name: String, address: String, apiPath: String, threshold: Decimal,
          isEnabled: Bool = true, key: String) {
         self.id = id

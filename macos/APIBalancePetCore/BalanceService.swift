@@ -9,7 +9,8 @@ public enum BalanceService {
     public static func request(for account: BalanceTarget, period: UsagePeriod?, now: Date = Date()) throws -> URLRequest {
         var components = URLComponents(url: try Endpoint.build(address: account.address, apiPath: account.apiPath),
                                        resolvingAgainstBaseURL: false)!
-        if let period {
+        // DeepSeek's /user/balance takes no date range; the date parameters belong to the stats-style API only.
+        if let period, !DeepSeek.isBalanceRequest(address: account.address, apiPath: account.apiPath) {
             let window = period.window(now: now)
             components.queryItems = [
                 URLQueryItem(name: "start_date", value: window.start),

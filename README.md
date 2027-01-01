@@ -8,6 +8,7 @@
 ## 功能
 
 - **余额卡片**：钱包余额、Key 剩余额度或订阅额度，多个连接分别显示，不混合不同货币。
+- **DeepSeek**：内置 DeepSeek 预设（地址 `https://api.deepseek.com`，路径 `/user/balance`）。DeepSeek 只提供余额（CNY / USD 的 `total_balance`，已含赠送额度），不提供模型用量。
 - **菜单栏 / 余额条**：macOS 菜单栏图标旁显示当前余额；Windows 托盘上方常驻胶囊，低于阈值时变粉。
 - **模型用量**：每个连接的模型名称、Token 数与实际花费；用量缺失时显示“未提供”。
 - **自动刷新**：默认 300 秒，可设置 60～86400 秒；刷新失败时保留上次结果并标注。
@@ -27,7 +28,7 @@
 ### Windows（要求 Windows 11，64 位）
 
 1. 解压后运行 `APIBalancePet.exe`，屏幕右下角出现余额条。
-2. 左键单击展开余额面板；右键选择“设置…”添加连接；拖动可移动位置（重新启动后保持）。
+2. 左键单击展开余额面板；右键选择“设置…”添加连接（“DeepSeek” 按钮可一键填入 DeepSeek 地址与路径，只需再填 API Key）；拖动可移动位置（重新启动后保持）。
 3. 设置里勾选“任务栏余额条显示此连接”，余额条即显示该连接。
 
 预览模式使用模拟数据、不读取配置：`APIBalancePet.exe --preview`。
@@ -45,6 +46,8 @@ Accept: application/json
 ```
 
 启用用量显示时，会附加 `start_date`、`end_date` 和 `days` 参数。关闭后，仅查询配置的余额路径，不附加这些统计参数。请求仅允许 HTTPS，超时为 20 秒，不跟随重定向。
+
+DeepSeek 连接使用其官方 `GET https://api.deepseek.com/user/balance`（`Authorization: Bearer <API Key>`），不附带日期参数；响应 `balance_infos[].total_balance` 的字符串金额与 `currency`（CNY / USD）直接读取，多个币种同时返回时以前一条为准、不混算。DeepSeek 接口不返回模型用量。
 
 兼容响应示例（全部为模拟数据）：
 

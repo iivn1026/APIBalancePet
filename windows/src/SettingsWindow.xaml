@@ -66,6 +66,7 @@
                             <Button Click="AddAccount_Click" ToolTipService.ToolTip="添加连接">
                                 <FontIcon Glyph="&#xE710;" FontSize="12" />
                             </Button>
+                            <Button Click="AddDeepSeek_Click" Content="DeepSeek" ToolTipService.ToolTip="添加 DeepSeek 连接（地址 https://api.deepseek.com，路径 /user/balance）" />
                             <Button x:Name="RemoveButton" Click="RemoveAccount_Click" ToolTipService.ToolTip="删除连接">
                                 <FontIcon Glyph="&#xE738;" FontSize="12" />
                             </Button>
@@ -90,6 +91,10 @@
                                     <TextBlock Text="接口路径" Style="{StaticResource CaptionTextBlockStyle}" />
                                     <TextBox x:Name="PathBox" PlaceholderText="/v1/usage" TextChanged="Draft_Changed" />
                                     <TextBlock Text="路径从站点根目录开始；地址中的路径会被替换，留空使用 /v1/usage。"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="DeepSeekHint" Text="DeepSeek 的余额接口是 /user/balance，只返回余额（CNY/USD），不提供模型用量。"
+                                               Visibility="Collapsed"
                                                Style="{StaticResource CaptionTextBlockStyle}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
