@@ -17,6 +17,7 @@
     <!-- Core logic is compiled in directly so tests do not load the WinUI runtime. -->
     <Compile Include="..\src\Balance.cs" Link="Shared\Balance.cs" />
     <Compile Include="..\src\BalanceService.cs" Link="Shared\BalanceService.cs" />
+    <Compile Include="..\src\RefreshTracker.cs" Link="Shared\RefreshTracker.cs" />
     <Compile Include="..\src\Credentials.cs" Link="Shared\Credentials.cs" />
     <Compile Include="..\src\Settings.cs" Link="Shared\Settings.cs" />
     <Compile Include="..\src\PillPlacement.cs" Link="Shared\PillPlacement.cs" />

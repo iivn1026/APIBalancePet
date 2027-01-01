@@ -123,7 +123,8 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     private readonly DispatcherQueue dispatcher;
     private readonly bool preview;
     private System.Threading.Timer? timer;
-    private int generation;
+    /// Per-account request numbers: one account's refresh never invalidates another account's answer.
+    private readonly RefreshTracker refreshes = new();
     private AppSettings settings;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -178,30 +179,30 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
         if (preview) return;
         var account = state.Account;
         if (string.IsNullOrWhiteSpace(account.Address) || string.IsNullOrEmpty(account.ProtectedKey)) return;
-        var current = ++generation;
+        var current = refreshes.Begin(account.Id);
         dispatcher.TryEnqueue(() => state.IsLoading = true);
         var period = settings.ShowsUsage ? settings.UsagePeriod : (UsagePeriod?)null;
         try
         {
             var fetched = await service.FetchAsync(account.Address, account.ApiPath, account.Key, period,
                 CancellationToken.None);
-            Apply(current, state, fetched, null);
+            Apply(account.Id, current, state, fetched, null);
         }
         catch (BalanceException e)
         {
-            Apply(current, state, null, e.Message);
+            Apply(account.Id, current, state, null, e.Message);
         }
         catch (Exception e)
         {
-            Apply(current, state, null, "查询失败：" + e.Message);
+            Apply(account.Id, current, state, null, "查询失败：" + e.Message);
         }
     }
 
-    private void Apply(int current, AccountState state, BalanceSnapshot? fetched, string? failure)
+    private void Apply(Guid accountId, int current, AccountState state, BalanceSnapshot? fetched, string? failure)
     {
         dispatcher.TryEnqueue(() =>
         {
-            if (current != generation) return;
+            if (!refreshes.Accepts(accountId, current)) return;
             state.IsLoading = false;
             state.IsStale = false;
             if (fetched is not null)

@@ -230,6 +230,46 @@ public class ServiceTests
     }
 }
 
+public class RefreshTrackerTests
+{
+    [Fact]
+    public void RefreshingOneAccountDoesNotInvalidateAMoreSlowlyRefreshingOne()
+    {
+        // Two accounts start refreshing together; the second request is issued after the first.
+        var refreshes = new RefreshTracker();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var firstToken = refreshes.Begin(first);
+        var secondToken = refreshes.Begin(second);
+        // Adding another account (or pressing refresh again) must not make the first answer stale.
+        refreshes.Begin(second);
+        refreshes.Begin(Guid.NewGuid());
+        Assert.True(refreshes.Accepts(first, firstToken));
+        Assert.False(refreshes.Accepts(second, secondToken));
+    }
+
+    [Fact]
+    public void OnlyTheNewestAnswerOfTheSameAccountWins()
+    {
+        var refreshes = new RefreshTracker();
+        var id = Guid.NewGuid();
+        var old = refreshes.Begin(id);
+        var fresh = refreshes.Begin(id);
+        Assert.False(refreshes.Accepts(id, old));
+        Assert.True(refreshes.Accepts(id, fresh));
+        Assert.False(refreshes.Accepts(Guid.NewGuid(), 1));
+    }
+
+    [Fact]
+    public void ManyAccountsAllAcceptedAfterRefreshAll()
+    {
+        var refreshes = new RefreshTracker();
+        var ids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
+        var tokens = ids.Select(id => refreshes.Begin(id)).ToList();
+        for (var i = 0; i < ids.Count; i++) Assert.True(refreshes.Accepts(ids[i], tokens[i]));
+    }
+}
+
 public class StorageTests
 {
     [Fact]

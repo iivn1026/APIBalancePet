@@ -84,8 +84,8 @@ jobs:
           Get-ChildItem $stage -Directory |
             Where-Object { $_.Name -notin @('Microsoft.UI.Xaml', 'zh-CN', 'en-us') } |
             Remove-Item -Recurse -Force
-          Compress-Archive -Path 'package/APIBalancePet' -DestinationPath APIBalancePet-3.0.0-win-x64.zip
-          Get-FileHash APIBalancePet-3.0.0-win-x64.zip -Algorithm SHA256 |
+          Compress-Archive -Path 'package/APIBalancePet' -DestinationPath APIBalancePet-3.1.0-win-x64.zip
+          Get-FileHash APIBalancePet-3.1.0-win-x64.zip -Algorithm SHA256 |
             ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
             Set-Content SHA256SUMS.txt
 
@@ -93,7 +93,7 @@ jobs:
         with:
           name: APIBalancePet-windows
           path: |
-            windows/APIBalancePet-3.0.0-win-x64.zip
+            windows/APIBalancePet-3.1.0-win-x64.zip
             windows/SHA256SUMS.txt
             windows/smoke-*.png
             windows/smoke-*-pill.txt

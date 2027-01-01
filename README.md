@@ -4,6 +4,7 @@
 
 - v1.0.0：Windows 端桌宠（Python 实现）。
 - v3.0.0：两端均为状态栏设计，使用各平台原生框架重写（macOS SwiftUI 菜单栏应用、Windows WinUI 3 任务栏余额条）。
+- v3.1.0：新增 DeepSeek 余额查询；修复多个连接时后添加的账号导致其它账号无法刷新（只剩一个能刷新）的问题。
 
 ## 功能
 
@@ -135,7 +136,7 @@ swift build -c release
 
 ### Windows
 
-WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-3.0.0-win-x64.zip` 与校验文件；本地 Windows 环境：
+WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-3.1.0-win-x64.zip` 与校验文件；本地 Windows 环境：
 
 ```powershell
 cd windows

@@ -47,7 +47,7 @@ public sealed class BalanceService : IDisposable
         };
         client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("APIBalancePet/3.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("APIBalancePet/3.1");
     }
 
     public Uri RequestUri(string address, string apiPath, UsagePeriod? period)

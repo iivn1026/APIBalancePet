@@ -166,3 +166,35 @@ final class BalanceTests: XCTestCase {
         XCTAssertEqual(snapshot.models.first?.model, "x")
     }
 }
+
+final class RefreshTrackerTests: XCTestCase {
+    func testRefreshingOneAccountDoesNotInvalidateAMoreSlowlyRefreshingOne() {
+        // Two accounts start refreshing together; the second request is issued after the first.
+        var tracker = RefreshTracker()
+        let first = UUID(), second = UUID()
+        let firstToken = tracker.begin(first)
+        let secondToken = tracker.begin(second)
+        // Adding another account (or pressing refresh again) must not make the first answer stale.
+        _ = tracker.begin(second)
+        _ = tracker.begin(UUID())
+        XCTAssertTrue(tracker.accepts(first, token: firstToken))
+        XCTAssertFalse(tracker.accepts(second, token: secondToken))
+    }
+
+    func testOnlyTheNewestAnswerOfTheSameAccountWins() {
+        var tracker = RefreshTracker()
+        let id = UUID()
+        let old = tracker.begin(id)
+        let fresh = tracker.begin(id)
+        XCTAssertFalse(tracker.accepts(id, token: old))
+        XCTAssertTrue(tracker.accepts(id, token: fresh))
+        XCTAssertFalse(tracker.accepts(UUID(), token: 1))
+    }
+
+    func testManyAccountsAllAcceptedAfterRefreshAll() {
+        var tracker = RefreshTracker()
+        let ids = (0..<5).map { _ in UUID() }
+        let tokens = ids.map { tracker.begin($0) }
+        for (id, token) in zip(ids, tokens) { XCTAssertTrue(tracker.accepts(id, token: token)) }
+    }
+}

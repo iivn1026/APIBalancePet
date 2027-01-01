@@ -22,7 +22,8 @@ final class AppModel: ObservableObject {
     private let settings: SettingsStore
     private let session: URLSession
     private var refreshTask: Task<Void, Never>?
-    private var refreshGeneration = 0
+    /// Per-account request numbers: one account's refresh never invalidates another account's answer.
+    private var refreshes = RefreshTracker()
     private let preview: Bool
 
     init(settings: SettingsStore = SettingsStore(), session: URLSession = BalanceService.sharedSession,
@@ -61,7 +62,6 @@ final class AppModel: ObservableObject {
 
     func refreshAll() {
         guard !preview else { return }
-        refreshGeneration += 1
         for account in store.accounts where account.isEnabled {
             refresh(account)
         }
@@ -69,8 +69,7 @@ final class AppModel: ObservableObject {
 
     func refresh(_ account: StoredAccount) {
         guard !preview, !account.address.isEmpty, !account.key.isEmpty else { return }
-        refreshGeneration += 1
-        let generation = refreshGeneration
+        let generation = refreshes.begin(account.id)
         states[account.id, default: AccountState()].isLoading = true
         states[account.id]?.lastAttempt = Date()
         let period = store.showsUsage ? store.usagePeriod : nil
@@ -84,7 +83,7 @@ final class AppModel: ObservableObject {
             } catch {
                 result = .failure(BalanceError.network)
             }
-            guard let self, generation == self.refreshGeneration else { return }
+            guard let self, self.refreshes.accepts(account.id, token: generation) else { return }
             self.apply(result, to: account.id)
         }
     }
