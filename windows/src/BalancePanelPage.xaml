@@ -5,6 +5,23 @@
     xmlns:local="using:ApiBalancePet">
 
     <Page.Resources>
+        <DataTemplate x:Key="ModelRowTemplate" x:DataType="local:ModelRow">
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind Model}" Style="{StaticResource CaptionTextBlockStyle}"
+                           TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                    <TextBlock Text="{x:Bind TokensText}" Style="{StaticResource CaptionTextBlockStyle}"
+                               HorizontalAlignment="Right" FontFamily="Consolas" />
+                    <TextBlock Text="{x:Bind CostText}" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Right" FontFamily="Consolas" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
         <!-- Rebuilt from AccountRow snapshots after every refresh. -->
         <DataTemplate x:Key="AccountCardTemplate" x:DataType="local:AccountRow">
             <Border Margin="0,0,0,10" CornerRadius="10" Padding="14,12,14,12"
@@ -39,29 +56,13 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="余额偏低" Visibility="{x:Bind LowBadge}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="HotPink" />
-                    <ItemsControl ItemsSource="{x:Bind Models}" ItemTemplate="{StaticResource ModelRowTemplate}" />
-                    <TextBlock Text="DeepSeek 接口只返回余额，不提供模型用量" Visibility="{x:Bind NoUsageNote}"
+                    <TextBlock Text="{x:Bind UsageNote}" TextWrapping="Wrap" Visibility="{x:Bind NoUsageNote}"
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ItemsControl ItemsSource="{x:Bind Models}" ItemTemplate="{StaticResource ModelRowTemplate}" />
+                    <local:InsightsPanel />
                 </StackPanel>
             </Border>
-        </DataTemplate>
-        <DataTemplate x:Key="ModelRowTemplate" x:DataType="local:ModelRow">
-            <Grid Margin="0,2,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="{x:Bind Model}" Style="{StaticResource CaptionTextBlockStyle}"
-                           TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                    <TextBlock Text="{x:Bind TokensText}" Style="{StaticResource CaptionTextBlockStyle}"
-                               HorizontalAlignment="Right" FontFamily="Consolas" />
-                    <TextBlock Text="{x:Bind CostText}" Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               HorizontalAlignment="Right" FontFamily="Consolas" />
-                </StackPanel>
-            </Grid>
         </DataTemplate>
     </Page.Resources>
     <Grid Background="{ThemeResource FlyoutPresenterBackground}" CornerRadius="12">

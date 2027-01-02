@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-VERSION=3.1.1
+VERSION=3.2.0
 OUT=dist
 APP="$OUT/APIBalancePet.app"
 NAME=APIBalancePet

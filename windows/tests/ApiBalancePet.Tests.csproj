@@ -22,6 +22,9 @@
     <Compile Include="..\src\Settings.cs" Link="Shared\Settings.cs" />
     <Compile Include="..\src\PillPlacement.cs" Link="Shared\PillPlacement.cs" />
     <Compile Include="..\src\PillLabel.cs" Link="Shared\PillLabel.cs" />
+    <Compile Include="..\src\Providers.cs" Link="Shared\Providers.cs" />
+    <Compile Include="..\src\Spending.cs" Link="Shared\Spending.cs" />
+    <Content Include="..\..\fixtures\*.json" Link="Fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- PillText.cs is app-only: its From(AccountState?) needs WinUI's AccountState. The label rules live
          in PillLabel.cs above, which has no WinUI dependency. -->
   </ItemGroup>

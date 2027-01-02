@@ -24,6 +24,9 @@ struct BalancePanel: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
+                    if let error = model.loadError {
+                        Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                    }
                     if model.accounts.isEmpty {
                         EmptyStateView { openSettings() }
                             .padding(.top, 24)
@@ -94,7 +97,7 @@ struct BalancePanel: View {
     }
 
     private var updatedText: String {
-        let times = model.accounts.compactMap { model.state(for: $0).snapshot?.fetchedAt }
+        let times = model.accounts.compactMap { model.state(for: $0).refresh.lastSuccess }
         guard let latest = times.max() else { return "尚未刷新" }
         return "上次更新 \(AmountFormat.time(latest))"
     }
@@ -166,13 +169,20 @@ struct AccountCard: View {
             }
             balanceLine(state: state)
             statusLine(state: state)
-            if let snapshot = state.snapshot, !snapshot.models.isEmpty {
-                UsageList(models: snapshot.models, isExpanded: isExpanded, toggle: toggleUsage,
-                          periodTitle: model.showsUsage ? model.usagePeriod.title : nil)
-            } else if state.snapshot != nil, account.isDeepSeek, model.showsUsage {
-                Text("DeepSeek 接口只返回余额，不提供模型用量")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+            SpendingView(model: model, account: account, state: state)
+            if let snapshot = state.snapshot, model.showsUsage {
+                if !snapshot.models.isEmpty, let period = snapshot.period,
+                   let start = snapshot.windowStart, let end = snapshot.windowEnd {
+                    UsageList(models: snapshot.models, isExpanded: isExpanded, toggle: toggleUsage,
+                              periodTitle: period.title)
+                    Text(start == end ? start : "\(start) 至 \(end)")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else if snapshot.provider != .generic {
+                    Text(snapshot.provider == .openrouter
+                         ? "OpenRouter 额度接口仅返回账户余额，赠送额度可能有使用限制。"
+                         : "DeepSeek 接口只返回余额，不提供模型用量。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(12)
@@ -187,16 +197,16 @@ struct AccountCard: View {
     private func balanceLine(state: AccountState) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let snapshot = state.snapshot {
-                if snapshot.unlimited {
-                    Text("不限额").font(.system(size: 24, weight: .semibold, design: .rounded))
-                } else {
-                    Text(AmountFormat.bare(snapshot.amount))
+                if let amount = snapshot.amount {
+                    Text(AmountFormat.bare(amount))
                         .font(.system(size: 24, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(isLow(state.snapshot, account) ? Color.pink : Color.primary)
                     Text(AmountFormat.unitSymbol(snapshot.unit))
                         .font(.title3)
                         .foregroundStyle(.secondary)
+                } else {
+                    Text("不限额").font(.system(size: 24, weight: .semibold, design: .rounded))
                 }
             } else {
                 Text("—").font(.system(size: 24, weight: .semibold, design: .rounded))
@@ -219,8 +229,14 @@ struct AccountCard: View {
             if let kind {
                 Text(kind)
             }
-            if let fetched = state.snapshot?.fetchedAt {
-                Text(state.isStale ? "旧结果 \(AmountFormat.time(fetched))" : AmountFormat.time(fetched))
+            if let fetched = state.refresh.lastSuccess {
+                Text(state.isStale ? "旧结果 · 上次成功 \(AmountFormat.time(fetched))" : AmountFormat.time(fetched))
+            }
+            if state.snapshot == nil, let attempted = state.lastAttempt {
+                Text("上次尝试 \(AmountFormat.time(attempted))")
+            }
+            if state.error != nil && account.isEnabled && !state.isLoading {
+                Button("重试") { model.refresh(account) }.buttonStyle(.borderless)
             }
             if isLow(state.snapshot, account) {
                 Label("余额偏低", systemImage: "arrow.down.circle")
@@ -232,8 +248,8 @@ struct AccountCard: View {
     }
 
     private func isLow(_ snapshot: BalanceSnapshot?, _ account: StoredAccount) -> Bool {
-        guard let snapshot, !snapshot.unlimited else { return false }
-        return AmountFormat.isLow(snapshot.amount, threshold: account.threshold)
+        guard let snapshot, let amount = snapshot.amount else { return false }
+        return AmountFormat.isLow(amount, threshold: account.threshold)
     }
 }
 

@@ -8,7 +8,13 @@ public enum BalanceKind { Wallet, Quota, Subscription }
 public sealed record ModelUsage(string Model, long? Tokens, decimal? ActualCost);
 
 public sealed record BalanceSnapshot(
-    decimal Amount, string Unit, BalanceKind Kind, bool Unlimited, IReadOnlyList<ModelUsage> Models, DateTimeOffset FetchedAt);
+    decimal Amount, string Unit, BalanceKind Kind, bool Unlimited, IReadOnlyList<ModelUsage> Models, DateTimeOffset FetchedAt)
+{
+    public string Provider { get; init; } = "generic";
+    public DateOnly? WindowStart { get; init; }
+    public DateOnly? WindowEnd { get; init; }
+    public decimal? DailyCost { get; init; }
+}
 
 public sealed class BalanceException(string message) : Exception(message);
 

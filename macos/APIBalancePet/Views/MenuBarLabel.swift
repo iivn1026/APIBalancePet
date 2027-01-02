@@ -20,6 +20,7 @@ struct MenuBarLabel: View {
             .accessibilityHidden(true)
         Text(text(for: account, state: state))
             .font(.system(size: 13, weight: .medium, design: .monospaced))
+            .accessibilityLabel(accessibility(for: account, state: state))
     }
 
     private func text(for account: StoredAccount?, state: AccountState) -> String {
@@ -27,15 +28,15 @@ struct MenuBarLabel: View {
         guard let snapshot = state.snapshot else {
             return state.error == nil ? "—" : "— !"
         }
-        if snapshot.unlimited { return "不限额" }
-        let amount = MenuBarAmount.text(snapshot.amount, unit: snapshot.unit)
-        return state.error == nil ? amount : "\(amount) !"
+        guard let value = snapshot.amount else { return "不限额" }
+        let amount = MenuBarAmount.text(value, unit: snapshot.unit)
+        return state.error == nil && !state.isStale ? amount : "\(amount) !"
     }
 
     private func accessibility(for account: StoredAccount?, state: AccountState) -> String {
         guard let account else { return "API 余额：未配置连接" }
         if let snapshot = state.snapshot {
-            let amount = snapshot.unlimited ? "不限额" : MenuBarAmount.text(snapshot.amount, unit: snapshot.unit)
+            let amount = snapshot.amount.map { MenuBarAmount.text($0, unit: snapshot.unit) } ?? "不限额"
             return "\(account.name) 余额 \(amount)\(state.error == nil ? "" : "，刷新失败")"
         }
         return "\(account.name) 余额未获取"

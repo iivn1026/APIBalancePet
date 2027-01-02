@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
@@ -13,7 +14,8 @@ public sealed partial class SettingsWindow : Window
     private readonly AppModel model;
     private AppSettings draft = new();
     private Guid? selection;
-    private bool loading;
+    private bool loading = true;
+    private readonly Dictionary<(Guid Id, string Unit), (string Daily, string Monthly)> budgetDrafts = [];
 
     public SettingsWindow(AppModel model)
     {
@@ -34,9 +36,11 @@ public sealed partial class SettingsWindow : Window
     {
         loading = true;
         draft = model.Draft();
-        if (selection is null || draft.Accounts.All(a => a.Id != selection)) selection ??= draft.Accounts.FirstOrDefault()?.Id;
+        budgetDrafts.Clear();
+        if (selection is null || draft.Accounts.All(a => a.Id != selection)) selection = draft.Accounts.FirstOrDefault()?.Id;
         IntervalBox.Value = draft.IntervalSeconds;
         UsageSwitch.IsOn = draft.ShowsUsage;
+        PeriodPanel.Visibility = draft.ShowsUsage ? Visibility.Visible : Visibility.Collapsed;
         PeriodRadio.SelectedIndex = (int)draft.UsagePeriod;
         LoadEditor();
         RefreshList();
@@ -65,6 +69,14 @@ public sealed partial class SettingsWindow : Window
 
     private void LoadEditor()
     {
+        var previous = loading;
+        loading = true;
+        try { PopulateEditor(); }
+        finally { loading = previous; }
+    }
+
+    private void PopulateEditor()
+    {
         var account = Selected;
         EditorFields.Visibility = account is null ? Visibility.Collapsed : Visibility.Visible;
         EditorPlaceholder.Visibility = account is null ? Visibility.Visible : Visibility.Collapsed;
@@ -76,7 +88,58 @@ public sealed partial class SettingsWindow : Window
         EnabledSwitch.IsOn = account.Enabled;
         MenuBarSwitch.IsOn = account.Id == draft.MenuBarAccountId;
         ThresholdBox.Value = (double)account.Threshold;
+        UpdateProviderHint(account);
+        var unit = model.States.FirstOrDefault(s => s.Account.Id == account.Id)?.Snapshot?.Unit.Trim().ToUpperInvariant();
+        var units = account.Budgets.Keys.Concat(new[] { "USD", "CNY" }).Distinct().ToList();
+        if (!string.IsNullOrEmpty(unit) && !units.Contains(unit)) units.Add(unit);
+        BudgetUnit.ItemsSource = units;
+        BudgetUnit.SelectedItem = unit ?? account.Budgets.Keys.FirstOrDefault() ?? (account.IsDeepSeek ? "CNY" : "USD");
+        LoadBudget();
+    }
+
+    private void UpdateProviderHint(Account account)
+    {
         DeepSeekHint.Visibility = account.IsDeepSeek ? Visibility.Visible : Visibility.Collapsed;
+        RouterHint.Visibility = Providers.Resolve(account.Address, account.ApiPath).Id == "openrouter"
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LoadBudget()
+    {
+        if (Selected is not { } account || BudgetUnit.SelectedItem is not string unit) return;
+        var limits = account.Budget(unit);
+        if (!budgetDrafts.TryGetValue((account.Id, unit), out var values))
+            values = (limits.Daily?.ToString(CultureInfo.CurrentCulture) ?? "",
+                limits.Monthly?.ToString(CultureInfo.CurrentCulture) ?? "");
+        DailyBox.Text = values.Daily;
+        MonthlyBox.Text = values.Monthly;
+        NotificationNotice.Text = limits.Enabled && !model.Notifications.Available
+            ? "系统通知不可用，余额卡片仍会展示预算提醒。" : "";
+    }
+
+    private void BudgetUnit_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading) return;
+        loading = true;
+        LoadBudget();
+        loading = false;
+    }
+
+    private static decimal? ParseLimit(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return decimal.TryParse(value.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out var limit)
+            ? limit : -1;
+    }
+
+    private void Budget_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (loading || Selected is not { } account || BudgetUnit.SelectedItem is not string unit) return;
+        budgetDrafts[(account.Id, unit)] = (DailyBox.Text, MonthlyBox.Text);
+        var limits = new BudgetLimits(ParseLimit(DailyBox.Text), ParseLimit(MonthlyBox.Text));
+        if (limits.Daily == null && limits.Monthly == null) account.Budgets.Remove(unit);
+        else account.Budgets[unit] = limits;
+        MarkEdited();
     }
 
     /// Writes editor controls back into the selected account.
@@ -87,6 +150,7 @@ public sealed partial class SettingsWindow : Window
         account.Name = NameBox.Text.Trim();
         account.Address = AddressBox.Text.Trim();
         account.ApiPath = PathBox.Text.Trim();
+        UpdateProviderHint(account);
         if (KeyBox.Password != account.Key) account.Key = KeyBox.Password;
         account.Enabled = EnabledSwitch.IsOn;
         if (ThresholdBox.Value is double threshold and >= 0) account.Threshold = (decimal)threshold;
@@ -117,7 +181,8 @@ public sealed partial class SettingsWindow : Window
             var x = a.Accounts[i];
             var y = b.Accounts[i];
             if (x.Id != y.Id || x.Name != y.Name || x.Address != y.Address || x.ApiPath != y.ApiPath ||
-                x.Threshold != y.Threshold || x.Enabled != y.Enabled || Credentials.Protect(x.Key) != Credentials.Protect(y.Key))
+                x.Threshold != y.Threshold || x.Enabled != y.Enabled || x.Key != y.Key ||
+                x.Budgets.Count != y.Budgets.Count || x.Budgets.Any(pair => y.Budget(pair.Key) != pair.Value))
                 return false;
         }
         return true;
@@ -201,25 +266,19 @@ public sealed partial class SettingsWindow : Window
         MarkEdited();
     }
 
-    private void AddAccount_Click(object sender, RoutedEventArgs e)
-    {
-        PushEditor();
-        var account = new Account { Name = $"连接 {draft.Accounts.Count + 1}" };
-        if (!draft.Accounts.Any(a => a.Id == draft.MenuBarAccountId)) draft.MenuBarAccountId = account.Id;
-        draft.Accounts.Add(account);
-        selection = account.Id;
-        LoadEditor();
-        RefreshList();
-        MarkEdited();
-    }
+    private void AddAccount_Click(object sender, RoutedEventArgs e) =>
+        Add(new Account { Name = $"连接 {draft.Accounts.Count + 1}" });
 
-    /// Adds a ready-made DeepSeek connection: name, address and balance path filled in; only the API Key is left for the user.
-    private void AddDeepSeek_Click(object sender, RoutedEventArgs e)
+    private void AddDeepSeek_Click(object sender, RoutedEventArgs e) => Add(AccountPresets.DeepSeek("DeepSeek"));
+
+    private void AddOpenRouter_Click(object sender, RoutedEventArgs e) => Add(AccountPresets.OpenRouter("OpenRouter"));
+
+    private void Add(Account account)
     {
         PushEditor();
-        var name = "DeepSeek";
-        if (draft.Accounts.Any(a => a.Name == name)) name = $"DeepSeek {draft.Accounts.Count + 1}";
-        var account = AccountPresets.DeepSeek(name);
+        var name = account.Name;
+        var index = 2;
+        while (draft.Accounts.Any(a => a.Name == account.Name)) account.Name = $"{name} {index++}";
         if (!draft.Accounts.Any(a => a.Id == draft.MenuBarAccountId)) draft.MenuBarAccountId = account.Id;
         draft.Accounts.Add(account);
         selection = account.Id;
@@ -262,6 +321,9 @@ public sealed partial class SettingsWindow : Window
         }
         SetErrors([]);
         draft = model.Draft();
+        budgetDrafts.Clear();
+        LoadEditor();
+        RefreshList();
         SavedBar.IsOpen = true;
         Saved?.Invoke(this, EventArgs.Empty);
         UpdateButtons();

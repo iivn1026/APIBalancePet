@@ -28,7 +28,7 @@ public sealed record PillText(string Amount, string Unit, bool Low, bool Busy, b
     {
         var label = state is null
             ? PillLabel.None
-            : PillLabel.For(state.Account.Name, state.Snapshot, state.Account.Threshold, state.IsLoading, state.Error, state.Secondary);
+            : PillLabel.For(state.Account.Name, state.Snapshot, state.Account.Threshold, state.IsLoading, state.HasError ? state.ErrorText + " · " + state.Secondary : null, state.Secondary);
         return new PillText(label.Amount, label.Unit, label.Low, label.Busy, label.Error, label.Tooltip);
     }
 }

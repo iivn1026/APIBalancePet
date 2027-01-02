@@ -17,7 +17,7 @@ public struct ModelUsageDraft: Identifiable, Equatable {
 public struct AccountDraft: Identifiable, Equatable {
     public init(id: UUID = UUID(), name: String = "", address: String = "", apiPath: String = "/v1/usage",
                 key: String = "", threshold: Decimal = 5, isEnabled: Bool = true,
-                showsInMenuBar: Bool = false, models: [ModelUsageDraft] = []) {
+                showsInMenuBar: Bool = false, models: [ModelUsageDraft] = [], budget: BudgetSettings = BudgetSettings()) {
         self.id = id
         self.name = name
         self.address = address
@@ -27,6 +27,7 @@ public struct AccountDraft: Identifiable, Equatable {
         self.isEnabled = isEnabled
         self.showsInMenuBar = showsInMenuBar
         self.models = models
+        self.budget = budget
     }
 
     public var id = UUID()
@@ -39,6 +40,8 @@ public struct AccountDraft: Identifiable, Equatable {
     public var showsInMenuBar = false
     /// Filled from the configured models or the last successful query.
     public var models: [ModelUsageDraft] = []
+    /// Daily/monthly budgets for this connection (off by default).
+    public var budget = BudgetSettings()
 
     public var summary: String {
         address.trimmingCharacters(in: .whitespaces).isEmpty ? "尚未配置地址" : address
@@ -50,6 +53,21 @@ public struct AccountDraft: Identifiable, Equatable {
     /// A DeepSeek connection preset: address, path, and name.
     public static func deepSeek(name: String) -> AccountDraft {
         AccountDraft(name: name, address: DeepSeek.address, apiPath: DeepSeek.balancePath)
+    }
+
+    /// The provider adapter serving this address + API path.
+    public var provider: ProviderID { Providers.id(address: address, apiPath: apiPath) }
+
+    /// Source identity of a saved connection (drafts use a random id, so their source is built from address + path).
+    public var source: String { Providers.sourceID(provider: provider, address: address, apiPath: apiPath) }
+
+    /// Hint shown for the selected provider, if it has one.
+    public var providerHint: String? { provider.descriptor.presets.first?.hint }
+
+    /// A connection preset for a provider, named as asked.
+    public static func preset(_ provider: ProviderID, name: String) -> AccountDraft {
+        guard let preset = provider.descriptor.presets.first else { return AccountDraft(name: name) }
+        return AccountDraft(name: name, address: preset.address, apiPath: preset.apiPath)
     }
 }
 
@@ -76,7 +94,7 @@ public struct SettingsDraft: Equatable {
     }
 }
 
-public enum UsagePeriod: String, CaseIterable, Identifiable, Codable {
+public enum UsagePeriod: String, CaseIterable, Identifiable, Codable, Sendable {
     case day, week, month
 
     public var id: String { rawValue }
@@ -158,6 +176,9 @@ public enum SettingsValidator {
             }
             if account.threshold < 0 {
                 errors.append("\(label)：低余额阈值不能小于 0。")
+            }
+            for problem in account.budget.validationErrors {
+                errors.append("\(label)：\(problem)")
             }
             let lowered = account.name.trimmingCharacters(in: .whitespaces).lowercased()
             if !lowered.isEmpty, !seen.insert(lowered).inserted {

@@ -1,0 +1,453 @@
+{
+  "_note": "Synthetic fixtures shared by the Swift and C# test suites. No real keys, accounts or payloads. 'now' is the injected clock (unix seconds) used for snapshot parsing.",
+  "now": 1798814400,
+  "cases": [
+    {
+      "name": "generic-wallet-with-models",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "isValid": true,
+        "mode": "unrestricted",
+        "balance": 12.34,
+        "unit": "USD",
+        "model_stats": [
+          {
+            "model": "example-model",
+            "total_tokens": 1024,
+            "actual_cost": 0.001
+          }
+        ]
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "12.34",
+        "unlimited": false,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [
+          {
+            "model": "example-model",
+            "tokens": 1024,
+            "cost": "0.001"
+          }
+        ],
+        "showsModelUsage": true,
+        "showsUsage": true
+      }
+    },
+    {
+      "name": "generic-data-wrapper-zero-wallet",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": "day",
+      "httpStatus": 200,
+      "body": {
+        "data": {
+          "balance": 0,
+          "unit": "CNY",
+          "model_stats": [
+            {
+              "model_name": "m",
+              "total_tokens": 0,
+              "actual_cost": 0,
+              "cost": 9876
+            }
+          ]
+        }
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "wallet",
+        "unit": "CNY",
+        "amount": "0",
+        "unlimited": false,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [
+          {
+            "model": "m",
+            "tokens": 0,
+            "cost": "0"
+          }
+        ],
+        "showsModelUsage": true,
+        "showsUsage": true
+      }
+    },
+    {
+      "name": "generic-quota-limited",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": null,
+      "httpStatus": 200,
+      "body": {
+        "mode": "quota_limited",
+        "quota": {
+          "remaining": "5"
+        },
+        "unit": "USD"
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "quota",
+        "unit": "USD",
+        "amount": "5",
+        "unlimited": false,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [],
+        "showsModelUsage": true,
+        "showsUsage": false
+      }
+    },
+    {
+      "name": "generic-subscription-unlimited",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": "month",
+      "httpStatus": 200,
+      "body": {
+        "remaining": -1,
+        "subscription": {
+          "name": "Pro"
+        },
+        "unit": "USD"
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "subscription",
+        "unit": "USD",
+        "amount": null,
+        "unlimited": true,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [],
+        "showsModelUsage": true,
+        "showsUsage": true
+      }
+    },
+    {
+      "name": "generic-lifetime-total-ignored",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": "day",
+      "httpStatus": 200,
+      "body": {
+        "balance": 1,
+        "usage": {
+          "total": {
+            "actual_cost": 999
+          },
+          "start": "2026-01-01",
+          "end": "2026-01-31"
+        }
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "1",
+        "unlimited": false,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [],
+        "showsModelUsage": true,
+        "showsUsage": true
+      }
+    },
+    {
+      "name": "generic-invalid-key-flag",
+      "provider": "generic",
+      "address": "https://gateway.example.com",
+      "apiPath": "/v1/usage",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "isValid": false,
+        "balance": 10
+      },
+      "expect": {
+        "error": "keyRejected"
+      }
+    },
+    {
+      "name": "deepseek-cny-wallet",
+      "provider": "deepseek",
+      "address": "https://api.deepseek.com",
+      "apiPath": "/user/balance",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "is_available": true,
+        "balance_infos": [
+          {
+            "currency": "CNY",
+            "total_balance": "110.00",
+            "granted_balance": "10.00",
+            "topped_up_balance": "100.00"
+          }
+        ]
+      },
+      "expect": {
+        "provider": "deepseek",
+        "kind": "wallet",
+        "unit": "CNY",
+        "amount": "110.00",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": true,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "deepseek-first-currency-wins",
+      "provider": "deepseek",
+      "address": "https://API.deepseek.com/v1",
+      "apiPath": "/user/balance/",
+      "period": "day",
+      "httpStatus": 200,
+      "body": {
+        "balance_infos": [
+          {
+            "currency": "CNY",
+            "total_balance": "20.50"
+          },
+          {
+            "currency": "USD",
+            "total_balance": "3.10"
+          }
+        ]
+      },
+      "expect": {
+        "provider": "deepseek",
+        "kind": "wallet",
+        "unit": "CNY",
+        "amount": "20.50",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": true,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "deepseek-usd-only",
+      "provider": "deepseek",
+      "address": "https://api.deepseek.com",
+      "apiPath": "/user/balance",
+      "period": null,
+      "httpStatus": 200,
+      "body": {
+        "is_available": false,
+        "balance_infos": [
+          {
+            "currency": "USD",
+            "total_balance": "0.03",
+            "granted_balance": "0.00",
+            "topped_up_balance": "0.03"
+          }
+        ]
+      },
+      "expect": {
+        "provider": "deepseek",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "0.03",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": false,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "deepseek-empty-infos",
+      "provider": "deepseek",
+      "address": "https://api.deepseek.com",
+      "apiPath": "/user/balance",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "is_available": true,
+        "balance_infos": []
+      },
+      "expect": {
+        "error": "invalidResponse"
+      }
+    },
+    {
+      "name": "openrouter-credits-purchased-only",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "data": {
+          "total_credits": 100.5,
+          "total_usage": 25.75
+        }
+      },
+      "expect": {
+        "provider": "openrouter",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "74.75",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": true,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "openrouter-credits-with-grants",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": "day",
+      "httpStatus": 200,
+      "body": {
+        "data": {
+          "total_credits": 100.5,
+          "total_usage": 25.75,
+          "grant_credits": 250,
+          "grant_usage": 102.43
+        }
+      },
+      "expect": {
+        "provider": "openrouter",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "222.32",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": true,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "openrouter-zero-remaining",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": null,
+      "httpStatus": 200,
+      "body": {
+        "data": {
+          "total_credits": 20,
+          "total_usage": 20
+        }
+      },
+      "expect": {
+        "provider": "openrouter",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "0",
+        "unlimited": false,
+        "proxy": "balanceOnly",
+        "usageWindow": "none",
+        "models": [],
+        "showsModelUsage": false,
+        "showsUsage": false,
+        "showsNote": true
+      }
+    },
+    {
+      "name": "openrouter-missing-usage-field",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "data": {
+          "total_credits": 100.5
+        }
+      },
+      "expect": {
+        "error": "invalidResponse"
+      }
+    },
+    {
+      "name": "openrouter-permission-denied",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": "week",
+      "httpStatus": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "Only management keys can perform this operation"
+        }
+      },
+      "expect": {
+        "error": "noPermission"
+      }
+    },
+    {
+      "name": "openrouter-unauthorized",
+      "provider": "openrouter",
+      "address": "https://openrouter.ai",
+      "apiPath": "/api/v1/credits",
+      "period": "week",
+      "httpStatus": 401,
+      "body": {
+        "error": {
+          "code": 401,
+          "message": "Missing Authentication header"
+        }
+      },
+      "expect": {
+        "error": "keyRejected"
+      }
+    },
+    {
+      "name": "generic-address-running-openrouter-is-generic",
+      "provider": "generic",
+      "address": "https://openrouter.ai",
+      "apiPath": "/v1/usage",
+      "period": "week",
+      "httpStatus": 200,
+      "body": {
+        "balance": 9,
+        "unit": "USD"
+      },
+      "expect": {
+        "provider": "generic",
+        "kind": "wallet",
+        "unit": "USD",
+        "amount": "9",
+        "unlimited": false,
+        "proxy": "rolling",
+        "usageWindow": "apiRange",
+        "models": [],
+        "showsModelUsage": true,
+        "showsUsage": true
+      }
+    }
+  ]
+}

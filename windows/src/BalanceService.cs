@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -50,29 +49,27 @@ public sealed class BalanceService : IDisposable
         client.DefaultRequestHeaders.UserAgent.ParseAdd("APIBalancePet/3.1");
     }
 
-    public Uri RequestUri(string address, string apiPath, UsagePeriod? period)
-    {
-        var uri = Endpoint.Build(address, apiPath);
-        // DeepSeek's /user/balance takes no date range; the date parameters belong to the stats-style API only.
-        if (period is null || DeepSeek.IsBalanceRequest(address, apiPath)) return uri;
-        var (start, end) = period.Value.Window();
-        var separator = string.IsNullOrEmpty(uri.Query) ? "?" : "&";
-        return new Uri(uri.AbsoluteUri + separator +
-                       $"start_date={start}&end_date={end}&days={period.Value.Days()}");
-    }
+    public Uri RequestUri(string address, string apiPath, UsagePeriod? period) =>
+        Providers.Resolve(address, apiPath).Request(Endpoint.Build(address, apiPath), period, DateTime.Today);
 
     public async Task<BalanceSnapshot> FetchAsync(string address, string apiPath, string key, UsagePeriod? period,
         CancellationToken cancellationToken)
     {
-        var uri = RequestUri(address, apiPath, period);
+        var provider = Providers.Resolve(address, apiPath);
+        var requested = DateTime.Today;
+        var uri = provider.Request(Endpoint.Build(address, apiPath), period, requested);
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        HttpResponseMessage response;
-        byte[] body;
         try
         {
-            response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-            body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            var status = (int)response.StatusCode;
+            var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            return Providers.Parse(provider, status, body, period, DateTimeOffset.Now, requested);
+        }
+        catch (JsonException)
+        {
+            throw new BalanceException("站点返回的不是 JSON 余额数据。");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -81,29 +78,6 @@ public sealed class BalanceService : IDisposable
         catch (HttpRequestException)
         {
             throw new BalanceException("网络连接失败，请检查网络或请求地址。");
-        }
-
-        using (response)
-        {
-            var status = (int)response.StatusCode;
-            if (status is < 200 or >= 300)
-                throw new BalanceException(status switch
-                {
-                    401 => "API Key 无效，请检查设置。",
-                    403 => "此 Key 没有查询权限。",
-                    404 => "没有找到余额接口，请检查地址。",
-                    429 => "查询太频繁，请稍后再试。",
-                    _ => $"查询失败（HTTP {status}），请稍后再试。",
-                });
-            try
-            {
-                using var document = JsonDocument.Parse(body);
-                return BalanceParser.Parse(document.RootElement);
-            }
-            catch (JsonException)
-            {
-                throw new BalanceException("站点返回的不是 JSON 余额数据。");
-            }
         }
     }
 

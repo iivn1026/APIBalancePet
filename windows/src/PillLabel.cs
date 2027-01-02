@@ -20,7 +20,7 @@ public sealed record PillLabel(string Amount, string Unit, bool Low, bool Busy, 
             var tooltip = failed ? $"{name}：{error}" : $"{name} · {secondary}";
             return new PillLabel(amount, unit, low, loading, failed, tooltip);
         }
-        return new PillLabel("—", "", false, loading, failed, name + " · 尚未刷新");
+        return new PillLabel("—", "", false, loading, failed, failed ? $"{name}：{error}" : name + " · 尚未刷新");
     }
 
     /// <summary>

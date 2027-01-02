@@ -1,17 +1,23 @@
 import Foundation
 import Security
 
-public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
+/// Everything about one connection that settings.json stores. Anything else found in the file's account objects
+/// (keys written by newer versions or other tools) is kept verbatim in `extras` and written back unchanged.
+public struct StoredAccount: Identifiable, Equatable, BalanceTarget, Codable {
     public var id: UUID
     public var name: String
     public var address: String
     public var apiPath: String
     public var threshold: Decimal
     public var isEnabled: Bool
+    /// Daily/monthly budgets of this account in its own currency unit, with notification receipts.
+    public var budget: BudgetSettings = BudgetSettings()
     /// Held in the keychain; never written to settings.json.
     public var key: String
+    /// Unknown keys seen in settings.json for this account, kept as raw JSON values.
+    public var extras: [String: JSONValue] = [:]
 
-    private enum CodingKeys: String, CodingKey { case id, name, address, apiPath, threshold, isEnabled }
+    private enum CodingKeys: String, CodingKey { case id, name, address, apiPath, threshold, isEnabled, budget }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -21,6 +27,16 @@ public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
         try container.encode(apiPath, forKey: .apiPath)
         try container.encode(threshold, forKey: .threshold)
         try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encodeIfPresent(budget, forKey: .budget)
+        if !extras.isEmpty {
+            var dynamic = encoder.container(keyedBy: DynamicCodingKey.self)
+            for (key, value) in extras {
+                // Never let an unknown key shadow a known field, and never write a key.
+                let known = ["id", "name", "address", "apiPath", "threshold", "isEnabled", "budget", "key", "protectedKey", "api_key", "apiKey"]
+                if known.contains(key) { continue }
+                try dynamic.encode(value, forKey: DynamicCodingKey(key))
+            }
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,14 +54,36 @@ public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
         apiPath = try container.decode(String.self, forKey: .apiPath)
         threshold = (try? container.decode(Decimal.self, forKey: .threshold)) ?? 5
         isEnabled = (try? container.decode(Bool.self, forKey: .isEnabled)) ?? true
+        budget = (try? container.decode(BudgetSettings.self, forKey: .budget)) ?? BudgetSettings()
         key = ""
+        let dynamic = try decoder.container(keyedBy: DynamicCodingKey.self)
+        let known: Set<String> = ["id", "name", "address", "apiPath", "threshold", "isEnabled", "budget"]
+        extras = [:]
+        for codingKey in dynamic.allKeys where !known.contains(codingKey.stringValue) {
+            if let value = try? dynamic.decode(JSONValue.self, forKey: codingKey) { extras[codingKey.stringValue] = value }
+        }
     }
 
     /// True when this connection queries DeepSeek's own /user/balance endpoint (it reports balance only, no per-model usage).
     public var isDeepSeek: Bool { DeepSeek.isBalanceRequest(address: address, apiPath: apiPath) }
 
+    /// Provider adapter serving this address + API path.
+    public var provider: ProviderID { Providers.id(address: address, apiPath: apiPath) }
+
+    /// Source identity: provider + host + effective path. Histories and notifications are keyed by it, so editing the
+    /// display name keeps the history while changing the address, API path or provider starts a separate record.
+    public var source: String { Providers.sourceID(provider: provider, address: address, apiPath: apiPath) }
+
+    /// Account identifier used to tag snapshots.
+    public var accountID: String? { id.uuidString }
+
+    /// The ledger identity of this account's readings: account + source.
+    public var ledgerIdentity: LedgerIdentity {
+        LedgerIdentity(accountID: id.uuidString, source: source)
+    }
+
     public init(id: UUID = UUID(), name: String, address: String, apiPath: String, threshold: Decimal,
-         isEnabled: Bool = true, key: String) {
+                isEnabled: Bool = true, key: String, budget: BudgetSettings = BudgetSettings()) {
         self.id = id
         self.name = name
         self.address = address
@@ -53,7 +91,45 @@ public struct StoredAccount: Identifiable, Codable, Equatable, BalanceTarget {
         self.threshold = threshold
         self.isEnabled = isEnabled
         self.key = key
+        self.budget = budget
     }
+}
+
+/// An arbitrary JSON value kept for keys this version does not interpret.
+public enum JSONValue: Codable, Equatable, Sendable {
+    case string(String), number(Decimal), bool(Bool), null
+    case array([JSONValue]), object([String: JSONValue])
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() { self = .null }
+        else if let value = try? container.decode([JSONValue].self) { self = .array(value) }
+        else if let value = try? container.decode([String: JSONValue].self) { self = .object(value) }
+        else if let value = try? container.decode(String.self) { self = .string(value) }
+        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
+        else if let value = try? container.decode(Decimal.self) { self = .number(value) }
+        else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "unsupported JSON value") }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .bool(let value): try container.encode(value)
+        case .null: try container.encodeNil()
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+}
+
+struct DynamicCodingKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(_ string: String) { stringValue = string }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
 }
 
 public struct StoredSettings: Codable, Equatable {
@@ -107,10 +183,17 @@ public struct StoredSettings: Codable, Equatable {
                                     showsUsage: draft.showsUsage, usagePeriod: draft.usagePeriod,
                                     menuBarAccountID: draft.accounts.first(where: { $0.showsInMenuBar })?.id)
         for item in draft.accounts {
-            merged.accounts.append(StoredAccount(id: item.id, name: item.name.trimmingCharacters(in: .whitespaces),
-                                                 address: item.address.trimmingCharacters(in: .whitespaces),
-                                                 apiPath: item.apiPath.trimmingCharacters(in: .whitespaces),
-                                                 threshold: item.threshold, isEnabled: item.isEnabled, key: item.key))
+            // Receipts of notifications that were already delivered belong to the stored account, not to the draft.
+            let previous = accounts.first { $0.id == item.id }
+            var budget = item.budget.clearedReceipts
+            budget.alertReceipts = previous?.budget.alertReceipts ?? []
+            var account = StoredAccount(id: item.id, name: item.name.trimmingCharacters(in: .whitespaces),
+                                        address: item.address.trimmingCharacters(in: .whitespaces),
+                                        apiPath: item.apiPath.trimmingCharacters(in: .whitespaces),
+                                        threshold: item.threshold, isEnabled: item.isEnabled, key: item.key,
+                                        budget: budget)
+            account.extras = previous?.extras ?? [:]
+            merged.accounts.append(account)
         }
         return merged
     }
@@ -119,7 +202,7 @@ public struct StoredSettings: Codable, Equatable {
         SettingsDraft(accounts: accounts.map {
             AccountDraft(id: $0.id, name: $0.name, address: $0.address, apiPath: $0.apiPath, key: $0.key,
                          threshold: $0.threshold, isEnabled: $0.isEnabled,
-                         showsInMenuBar: $0.id == menuBarAccountID)
+                         showsInMenuBar: $0.id == menuBarAccountID, budget: $0.budget.clearedReceipts)
         }, intervalSeconds: intervalSeconds, showsUsage: showsUsage, usagePeriod: usagePeriod)
     }
 }
@@ -267,6 +350,11 @@ public final class SettingsStore: @unchecked Sendable {
     // MARK: Loading
 
     public func load() throws -> StoredSettings {
+        try queue.sync { try loadUnqueued() }
+    }
+
+    /// Called while holding the settings queue.
+    private func loadUnqueued() throws -> StoredSettings {
         guard let data = try? Data(contentsOf: fileURL) else { return StoredSettings() }
         let decoder = JSONDecoder()
         if let recognized = try? decoder.decode(StoredSettings.self, from: data),
@@ -360,24 +448,64 @@ public final class SettingsStore: @unchecked Sendable {
         }
     }
 
-    private func persist(_ settings: StoredSettings) throws {
+    /// Stores delivered alert receipts for the account in settings.json (the current file on disk is kept, only the
+    /// receipts of that account change; other accounts and unknown fields are untouched). A failed write leaves the
+    /// file as it was and returns false.
+    @discardableResult
+    public func saveReceipts(_ receipts: [AlertReceipt], account id: UUID) -> Bool {
+        queue.sync {
+            guard let data = try? Data(contentsOf: fileURL),
+                  var settings = try? JSONDecoder().decode(StoredSettings.self, from: data),
+                  let index = settings.accounts.firstIndex(where: { $0.id == id }) else { return false }
+            let missing = receipts.filter { !settings.accounts[index].budget.alertReceipts.contains($0) }
+            guard !missing.isEmpty else { return true }
+            settings.accounts[index].budget.alertReceipts.append(contentsOf: missing)
+            do {
+                // Only the receipts are added to the file; the account's other stored values (including unknown
+                // fields) are those already on disk, unchanged.
+                try persist(settings)
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
+    private func encodedSettings(_ settings: StoredSettings) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(settings)
+    }
+
+    /// Writes data atomically, keeping the previous file intact when anything fails.
+    private func writeAtomically(_ data: Data) throws {
         let folder = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(settings)
         let temporary = folder.appendingPathComponent(".settings-\(UUID().uuidString).tmp")
-        FileManager.default.createFile(atPath: temporary.path, contents: data,
-                                       attributes: [.posixPermissions: 0o600])
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data,
+                                             attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         do {
-            _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporary,
-                                                      backupItemName: nil, options: .usingNewMetadataOnly)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporary, backupItemName: nil, options: .usingNewMetadataOnly)
+            } else {
+                // First write: there is nothing to replace, so move the finished file into place in one step.
+                try FileManager.default.moveItem(at: temporary, to: fileURL)
+            }
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             throw error
         }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+
+    /// Encodes and atomically replaces settings.json; top-level keys this version does not know about (inside
+    /// accounts they travel in `StoredAccount.extras`) are carried over from the existing file.
+    private func persist(_ settings: StoredSettings) throws {
+        let merged = UnknownFields.merge(encoded: try encodedSettings(settings), existing: fileURL)
+        try writeAtomically(merged)
     }
 
     private func storedAccountIDs() throws -> [String] {
@@ -387,9 +515,18 @@ public final class SettingsStore: @unchecked Sendable {
     }
 }
 
-private extension StoredSettings {
-    public func account(_ id: UUID?) -> StoredAccount? {
-        accounts.first { $0.id == id }
+/// Keeps keys this version does not know about (written by newer versions or other tools) when rewriting a JSON file.
+enum UnknownFields {
+    static func merge(encoded: Data, existing url: URL) -> Data {
+        guard let newObject = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any] else { return encoded }
+        guard let oldData = try? Data(contentsOf: url),
+              let oldObject = try? JSONSerialization.jsonObject(with: oldData) as? [String: Any] else { return encoded }
+        let reserved = ["menuBarAccountID", "key", "protectedKey", "api_key", "apiKey"]
+        let unknowns = oldObject.filter { newObject[$0.key] == nil && !reserved.contains($0.key) }
+        if unknowns.isEmpty { return encoded }
+        var merged = newObject
+        for (key, value) in unknowns { merged[key] = value }
+        return (try? JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys])) ?? encoded
     }
 }
 

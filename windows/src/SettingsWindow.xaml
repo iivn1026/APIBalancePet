@@ -66,7 +66,14 @@
                             <Button Click="AddAccount_Click" ToolTipService.ToolTip="添加连接">
                                 <FontIcon Glyph="&#xE710;" FontSize="12" />
                             </Button>
-                            <Button Click="AddDeepSeek_Click" Content="DeepSeek" ToolTipService.ToolTip="添加 DeepSeek 连接（地址 https://api.deepseek.com，路径 /user/balance）" />
+                            <DropDownButton Content="预设">
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="DeepSeek" Click="AddDeepSeek_Click" />
+                                        <MenuFlyoutItem Text="OpenRouter" Click="AddOpenRouter_Click" />
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
                             <Button x:Name="RemoveButton" Click="RemoveAccount_Click" ToolTipService.ToolTip="删除连接">
                                 <FontIcon Glyph="&#xE738;" FontSize="12" />
                             </Button>
@@ -93,6 +100,9 @@
                                     <TextBlock Text="路径从站点根目录开始；地址中的路径会被替换，留空使用 /v1/usage。"
                                                Style="{StaticResource CaptionTextBlockStyle}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="RouterHint" Text="OpenRouter 显示账户剩余额度（USD），组织账户需使用管理密钥或管理员创建的密钥。"
+                                               Visibility="Collapsed" TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionTextBlockStyle}" />
                                     <TextBlock x:Name="DeepSeekHint" Text="DeepSeek 的余额接口是 /user/balance，只返回余额（CNY/USD），不提供模型用量。"
                                                Visibility="Collapsed"
                                                Style="{StaticResource CaptionTextBlockStyle}"
@@ -115,6 +125,16 @@
                                     <TextBlock Text="低于此值时金额显示为粉色，并标注“余额偏低”。"
                                                Style="{StaticResource CaptionTextBlockStyle}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="消费预算" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <ComboBox x:Name="BudgetUnit" Header="计价单位" SelectionChanged="BudgetUnit_Changed" />
+                                    <TextBox x:Name="DailyBox" Header="日预算" PlaceholderText="留空关闭" TextChanged="Budget_Changed" />
+                                    <TextBox x:Name="MonthlyBox" Header="月预算" PlaceholderText="留空关闭" TextChanged="Budget_Changed" />
+                                    <TextBlock Text="填入正数并保存后启用。消费达到 80% 和 100% 时各提醒一次，估算值会标注。请在 Windows 设置中允许应用通知。"
+                                               TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="NotificationNotice" TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionTextBlockStyle}" />
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>

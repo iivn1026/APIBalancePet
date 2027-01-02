@@ -2,15 +2,17 @@ import Foundation
 
 /// GET requests to user-configured HTTPS endpoints only.
 ///
-/// Requests carry a Bearer key, never follow redirects, and time out after 20 s.
+/// Requests carry a Bearer key, never follow redirects, and time out after 20 s. The provider adapter
+/// chosen from the address + API path decides how the request is shaped and how the payload is parsed.
 public enum BalanceService {
     public static let timeout: TimeInterval = 20
 
     public static func request(for account: BalanceTarget, period: UsagePeriod?, now: Date = Date()) throws -> URLRequest {
+        let provider = Providers.resolve(address: account.address, apiPath: account.apiPath)
         var components = URLComponents(url: try Endpoint.build(address: account.address, apiPath: account.apiPath),
                                        resolvingAgainstBaseURL: false)!
-        // DeepSeek's /user/balance takes no date range; the date parameters belong to the stats-style API only.
-        if let period, !DeepSeek.isBalanceRequest(address: account.address, apiPath: account.apiPath) {
+        // Only stats-style providers take the date range; balance endpoints reject or ignore it.
+        if let period, provider.usageWindow(address: account.address, apiPath: account.apiPath) == .apiRange {
             let window = period.window(now: now)
             components.queryItems = [
                 URLQueryItem(name: "start_date", value: window.start),
@@ -28,7 +30,8 @@ public enum BalanceService {
 
     public static func fetch(_ account: BalanceTarget, period: UsagePeriod?, session: URLSession = sharedSession,
                       now: Date = Date()) async throws -> BalanceSnapshot {
-        let request = try request(for: account, period: period, now: now)
+        let requestedAt = now
+        let request = try request(for: account, period: period, now: requestedAt)
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw BalanceError.invalidResponse }
@@ -45,7 +48,9 @@ public enum BalanceService {
             let payload: Any
             do { payload = try JSONSerialization.jsonObject(with: data) }
             catch { throw BalanceError.invalidResponse }
-            return try BalanceParser.parse(payload, now: Date())
+            let provider = Providers.id(address: account.address, apiPath: account.apiPath)
+            return try BalanceParser.parse(payload, now: requestedAt, provider: provider, address: account.address,
+                                           apiPath: account.apiPath, period: period, accountID: account.accountID)
         } catch let error as BalanceError {
             throw error
         } catch let error as URLError where error.code == .fileDoesNotExist {
@@ -72,7 +77,14 @@ public protocol BalanceTarget {
     var address: String { get }
     var apiPath: String { get }
     var key: String { get }
+    /// Stable account identifier used to tag snapshots and keep histories apart.
+    var accountID: String? { get }
 }
 
+public extension BalanceTarget {
+    var accountID: String? { nil }
+}
 
-extension AccountDraft: BalanceTarget {}
+extension AccountDraft: BalanceTarget {
+    public var accountID: String? { id.uuidString }
+}

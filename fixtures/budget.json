@@ -1,0 +1,225 @@
+{
+  "_note": "Synthetic budget alert cases. localNoon is a +08:00 timestamp; days are local calendar dates. 'selected' says which spend measure (actual or estimated) feeds the budget for that day.",
+  "budget": "100",
+  "cases": [
+    {
+      "name": "80-then-100-once-each",
+      "description": "Budget 100, spend 79 -> 81 -> 81 -> 102: alerts fire at the first crossing of 80% and again at the first crossing of 100%, never twice at the same tier.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "79",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:05:00+08:00",
+          "spend": "81",
+          "selected": "actual",
+          "expectAlerts": [
+            "warning"
+          ]
+        },
+        {
+          "localNoon": "2027-03-01T12:10:00+08:00",
+          "spend": "81",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:15:00+08:00",
+          "spend": "102",
+          "selected": "actual",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jump-over-both-tiers-alerts-only-highest",
+      "description": "Going from 10 to 150 crosses 80% and 100% in one evaluation: a single alert, the higher tier; the 80% tier is then already passed.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "10",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:05:00+08:00",
+          "spend": "150",
+          "selected": "actual",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        },
+        {
+          "localNoon": "2027-03-01T12:10:00+08:00",
+          "spend": "160",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:15:00+08:00",
+          "spend": "79",
+          "selected": "actual",
+          "expectAlerts": []
+        }
+      ]
+    },
+    {
+      "name": "exact-boundaries-are-crossings",
+      "description": "Exactly 80 and exactly 100 count as reaching the tier.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "79.99",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:05:00+08:00",
+          "spend": "80",
+          "selected": "actual",
+          "expectAlerts": [
+            "warning"
+          ]
+        },
+        {
+          "localNoon": "2027-03-01T12:10:00+08:00",
+          "spend": "100",
+          "selected": "actual",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "repeated-alerts-in-same-day-stay-deduplicated",
+      "description": "Every refresh while above a tier is silent for the rest of the same local day, whether the spend is confirmed or estimated.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "85",
+          "selected": "actual",
+          "expectAlerts": [
+            "warning"
+          ]
+        },
+        {
+          "localNoon": "2027-03-01T13:00:00+08:00",
+          "spend": "85",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T14:00:00+08:00",
+          "spend": "85",
+          "selected": "estimated",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T15:00:00+08:00",
+          "spend": "86",
+          "selected": "estimated",
+          "expectAlerts": []
+        }
+      ]
+    },
+    {
+      "name": "next-day-is-a-new-period",
+      "description": "A new local day starts a fresh daily budget: the warning can fire again there.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "85",
+          "selected": "actual",
+          "expectAlerts": [
+            "warning"
+          ]
+        },
+        {
+          "localNoon": "2027-03-02T09:00:00+08:00",
+          "spend": "85",
+          "selected": "estimated",
+          "expectAlerts": [
+            "warning"
+          ]
+        },
+        {
+          "localNoon": "2027-03-02T10:00:00+08:00",
+          "spend": "101",
+          "selected": "estimated",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "same-day-across-a-sleep-boundary-stays-deduplicated",
+      "description": "A laptop sleeping overnight is not a new day: the calendar day in local time decides.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T22:00:00+08:00",
+          "spend": "101",
+          "selected": "actual",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        },
+        {
+          "localNoon": "2027-03-01T23:59:00+08:00",
+          "spend": "101",
+          "selected": "actual",
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-02T00:01:00+08:00",
+          "spend": "90",
+          "selected": "actual",
+          "expectAlerts": [
+            "warning"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disabled-or-stale-never-alerts",
+      "description": "budgetEnabled=false, or a stale/failed result, produces no alert even if spend crosses a tier.",
+      "steps": [
+        {
+          "localNoon": "2027-03-01T12:00:00+08:00",
+          "spend": "150",
+          "selected": "actual",
+          "budgetEnabled": false,
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:05:00+08:00",
+          "spend": "150",
+          "selected": "actual",
+          "stale": true,
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:10:00+08:00",
+          "spend": "150",
+          "selected": "actual",
+          "failed": true,
+          "expectAlerts": []
+        },
+        {
+          "localNoon": "2027-03-01T12:15:00+08:00",
+          "spend": "150",
+          "selected": "actual",
+          "expectAlerts": [
+            "exceeded"
+          ]
+        }
+      ]
+    }
+  ]
+}

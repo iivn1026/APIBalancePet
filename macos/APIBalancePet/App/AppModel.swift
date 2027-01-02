@@ -4,13 +4,13 @@ import SwiftUI
 
 /// Per-account runtime state shown in the panel and menu bar label.
 struct AccountState {
-    var snapshot: BalanceSnapshot?
-    var error: String?
-    /// True while a request is in flight.
-    var isLoading = false
-    /// True when the snapshot is older than one refresh interval.
-    var isStale = false
-    var lastAttempt: Date?
+    var refresh = BalanceRefreshState()
+    var summary: SpendingSummary?
+    var snapshot: BalanceSnapshot? { refresh.snapshot }
+    var error: String? { refresh.error }
+    var isLoading: Bool { refresh.isLoading }
+    var isStale: Bool { refresh.isStale }
+    var lastAttempt: Date? { refresh.lastAttempt }
 }
 
 @MainActor
@@ -19,6 +19,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var states: [UUID: AccountState] = [:]
     @Published var loadError: String?
 
+    @Published private(set) var notificationStatus: NotificationAuthorization = .notDetermined
+    private let finance: FinanceModel
+    private let notifier = BudgetNotifier()
+    private var requests: [UUID: Task<Void, Never>] = [:]
+    private var wakeTask: Task<Void, Never>?
+    private var permissionTask: Task<Void, Never>?
+    private var schedule = RefreshSchedule()
     private let settings: SettingsStore
     private let session: URLSession
     private var refreshTask: Task<Void, Never>?
@@ -29,6 +36,9 @@ final class AppModel: ObservableObject {
     init(settings: SettingsStore = SettingsStore(), session: URLSession = BalanceService.sharedSession,
          preview: Bool = false) {
         self.settings = settings
+        let history = FinanceModel.environmentFileURL()
+            ?? settings.fileURL.deletingLastPathComponent().appendingPathComponent("finance.json")
+        self.finance = FinanceModel(fileURL: history)
         self.session = session
         self.preview = preview
         if preview {
@@ -36,10 +46,20 @@ final class AppModel: ObservableObject {
             states = AppModel.previewStates
         } else {
             load()
+            restoreBalances()
             startTimer()
+            watchWake()
+            updatePermission(request: false)
             // Fetch right away so the menu bar shows a balance without waiting for a click.
             refreshAll()
         }
+    }
+
+    deinit {
+        refreshTask?.cancel()
+        wakeTask?.cancel()
+        permissionTask?.cancel()
+        for request in requests.values { request.cancel() }
     }
 
     // MARK: Querying
@@ -50,8 +70,8 @@ final class AppModel: ObservableObject {
     var menuBarAccountID: UUID? { store.menuBarAccountID }
 
     var menuBarAccount: StoredAccount? {
-        store.menuBarAccountID.flatMap { id in store.accounts.first { $0.id == id } }
-            ?? store.accounts.first
+        store.menuBarAccountID.flatMap { id in store.accounts.first { $0.id == id && $0.isEnabled } }
+            ?? store.accounts.first(where: \.isEnabled)
     }
 
     var accounts: [StoredAccount] { store.accounts }
@@ -68,38 +88,138 @@ final class AppModel: ObservableObject {
     }
 
     func refresh(_ account: StoredAccount) {
-        guard !preview, !account.address.isEmpty, !account.key.isEmpty else { return }
-        let generation = refreshes.begin(account.id)
-        states[account.id, default: AccountState()].isLoading = true
-        states[account.id]?.lastAttempt = Date()
+        let id = account.id
+        guard !preview, account.isEnabled, requests[id] == nil,
+              store.accounts.contains(where: { $0.id == id && $0.isEnabled && $0.key == account.key && $0.source == account.source })
+        else { return }
+        let generation = refreshes.begin(id)
+        states[id, default: AccountState()].refresh.begin(at: Date())
         let period = store.showsUsage ? store.usagePeriod : nil
         let session = self.session
-        Task { [weak self] in
+        requests[id] = Task { [weak self] in
             let result: Result<BalanceSnapshot, BalanceError>
             do {
+                guard !account.key.isEmpty else { throw BalanceError.invalidEndpoint("请在连接设置中填写 API Key。") }
                 result = .success(try await BalanceService.fetch(account, period: period, session: session))
             } catch let error as BalanceError {
                 result = .failure(error)
             } catch {
-                result = .failure(BalanceError.network)
+                result = .failure(.network)
             }
-            guard let self, self.refreshes.accepts(account.id, token: generation) else { return }
-            self.apply(result, to: account.id)
+            guard let self, !Task.isCancelled, self.refreshes.accepts(id, token: generation) else { return }
+            defer {
+                if self.refreshes.accepts(id, token: generation) { self.requests[id] = nil }
+            }
+            var state = self.state(for: account)
+            state.refresh.complete(result, at: Date(), interval: self.intervalSeconds)
+            if state.snapshot?.unlimited == true || state.snapshot?.unit.uppercased() != state.summary?.currency
+                || state.summary?.days.last?.day != CalendarDays.day(of: Date()) {
+                state.summary = nil
+            }
+            self.states[id] = state
+            if case .success(let snapshot) = result, !state.isStale, !snapshot.unlimited {
+                await self.record(snapshot, for: account)
+            } else if case .failure = result, let snapshot = state.snapshot, state.summary == nil {
+                let key = LedgerKey(identity: account.ledgerIdentity, currency: snapshot.unit)
+                let record = self.finance.record(for: key)
+                if !record.isEmpty {
+                    let summary = await Task.detached(priority: .utility) {
+                        SpendingSummary(record: record, now: Date())
+                    }.value
+                    if !Task.isCancelled { self.states[id]?.summary = summary }
+                }
+            }
         }
     }
 
-    private func apply(_ result: Result<BalanceSnapshot, BalanceError>, to id: UUID) {
-        var state = states[id] ?? AccountState()
-        state.isLoading = false
-        state.isStale = false
-        switch result {
-        case .success(let snapshot):
-            state.snapshot = snapshot
-            state.error = nil
-        case .failure(let error):
-            state.error = error.message
+    private func restoreBalances() {
+        let records = finance.allRecords()
+        let cutoff = Calendar.current.date(byAdding: .day, value: -89, to: Calendar.current.startOfDay(for: Date()))!
+        for account in accounts where account.isEnabled {
+            let matching = records.filter { $0.key.identity == account.ledgerIdentity }
+            guard let last = matching.compactMap({ $0.observations.last }).max(by: { $0.fetchedAt < $1.fetchedAt }),
+                  last.fetchedAt >= cutoff else { continue }
+            let snapshot = BalanceSnapshot(amount: last.amount, unit: last.unit, kind: last.kind, unlimited: false,
+                                           models: [], fetchedAt: last.fetchedAt, provider: account.provider)
+            var state = AccountState(refresh: BalanceRefreshState(snapshot: snapshot))
+            state.refresh.expire(at: Date(), interval: intervalSeconds)
+            states[account.id] = state
         }
-        states[id] = state
+    }
+
+    private func record(_ snapshot: BalanceSnapshot, for account: StoredAccount) async {
+        let id = account.id
+        let identity = account.ledgerIdentity
+        let key = LedgerKey(identity: identity, currency: snapshot.unit.uppercased())
+        finance.record(snapshot, identity: identity)
+        if let error = finance.lastSaveError {
+            loadError = "消费记录保存失败：" + error
+            return
+        }
+        if loadError?.hasPrefix("消费记录保存失败") == true { loadError = nil }
+        let record = finance.record(for: key)
+        let now = Date()
+        let summary = await Task.detached(priority: .utility) {
+            SpendingSummary(record: record, now: now)
+        }.value
+        guard !Task.isCancelled else { return }
+        states[id]?.summary = summary
+        guard account.budget.applies(to: snapshot.unit), !state(for: account).isStale else { return }
+        await permissionTask?.value
+        guard !Task.isCancelled else { return }
+        let events = await BudgetMonitor.consider(record: record, accountName: account.name,
+                                                  settings: account.budget, now: now, notifier: nil)
+        for event in events {
+            guard !Task.isCancelled, !state(for: account).isStale,
+                  Date().timeIntervalSince(snapshot.fetchedAt) < Double(intervalSeconds),
+                  event.period.key(for: Date()) == event.periodKey else { return }
+            let status = await notifier.authorization
+            guard !Task.isCancelled else { return }
+            notificationStatus = status
+            guard status == .authorized, await notifier.deliver(event), !Task.isCancelled,
+                  let index = store.accounts.firstIndex(where: { $0.id == id }) else { continue }
+            var receipts: [AlertReceipt] = []
+            // Crossing 100% also consumes 80%. A tied daily/monthly alert is delivered once.
+            for period in BudgetPeriod.allCases {
+                guard let spend = summary.spend(period).amount, let limit = account.budget.limit(for: period),
+                      let reached = BudgetTier.reached(spend: spend, budget: limit) else { continue }
+                for tier in BudgetTier.allCases where tier <= reached {
+                    let receipt = AlertReceipt(identity: identity, currency: summary.currency, period: period,
+                                               periodKey: period.key(for: now), tier: tier)
+                    if !store.accounts[index].budget.alertReceipts.contains(receipt) { receipts.append(receipt) }
+                }
+            }
+            store.accounts[index].budget.alertReceipts.append(contentsOf: receipts)
+            if !settings.saveReceipts(receipts, account: id) { loadError = "预算提醒记录保存失败，重启后可能再次提醒。" }
+        }
+    }
+
+    func clearHistory(_ id: UUID) {
+        guard !preview else { return }
+        cancel(id)
+        finance.clearAccount(id.uuidString)
+        if let error = finance.lastSaveError {
+            loadError = "清除记录失败：" + error
+        } else {
+            states[id]?.summary = nil
+            loadError = nil
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        refreshes.begin(id)
+        requests.removeValue(forKey: id)?.cancel()
+        states[id]?.refresh.cancel()
+    }
+
+    private func updatePermission(request: Bool) {
+        permissionTask?.cancel()
+        guard accounts.contains(where: { $0.isEnabled && $0.budget.enabled }) else { return }
+        permissionTask = Task { [weak self, notifier] in
+            let status = request ? await notifier.requestAuthorization() : await notifier.authorization
+            guard !Task.isCancelled else { return }
+            self?.notificationStatus = status
+        }
     }
 
     // MARK: Settings
@@ -119,11 +239,35 @@ final class AppModel: ObservableObject {
         guard !preview else { return }
         let problems = SettingsValidator.errors(for: draft)
         guard problems.isEmpty else { throw ValidationError(messages: problems) }
-        let merged = store.merge(draft)
+        var merged = store.merge(draft)
+        var replaced = Set<UUID>()
+        for old in accounts {
+            guard let index = merged.accounts.firstIndex(where: { $0.id == old.id }) else {
+                replaced.insert(old.id)
+                continue
+            }
+            let updated = merged.accounts[index]
+            if old.source != updated.source || old.key != updated.key {
+                replaced.insert(old.id)
+                merged.accounts[index].budget.alertReceipts.removeAll()
+            }
+        }
+        for account in merged.accounts where account.budget.enabled {
+            if account.budget.daily == nil && account.budget.monthly == nil {
+                throw ValidationError(messages: ["请为“\(account.name)”填写日预算或月预算。"])
+            }
+        }
         try settings.save(merged)
+        for id in Array(requests.keys) { cancel(id) }
+        loadError = nil
+        for id in replaced {
+            states.removeValue(forKey: id)
+            finance.clearAccount(id.uuidString)
+            if let error = finance.lastSaveError { loadError = "旧记录清除失败：" + error }
+        }
         store = merged
-        let known = Set(merged.accounts.map { $0.id })
-        states = states.filter { known.contains($0.key) }
+        startTimer()
+        updatePermission(request: true)
         refreshAll()
     }
 
@@ -134,6 +278,10 @@ final class AppModel: ObservableObject {
     }
 
     func quit() {
+        refreshTask?.cancel()
+        wakeTask?.cancel()
+        permissionTask?.cancel()
+        for id in Array(requests.keys) { cancel(id) }
         NSApp.terminate(nil)
     }
 
@@ -141,23 +289,34 @@ final class AppModel: ObservableObject {
 
     private func startTimer() {
         refreshTask?.cancel()
+        schedule.reset(at: Date(), intervalSeconds: intervalSeconds)
+        checkDeadline()
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 guard let self else { return }
-                let seconds = UInt64(max(60, self.intervalSeconds))
-                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-                guard !Task.isCancelled else { return }
-                self.markStale()
-                self.refreshAll()
+                self.checkDeadline()
             }
         }
     }
 
-    private func markStale() {
-        for (id, var state) in states where state.snapshot != nil {
-            state.isStale = true
-            states[id] = state
+    private func watchWake() {
+        wakeTask = Task { [weak self] in
+            let center = NSWorkspace.shared.notificationCenter
+            for await _ in center.notifications(named: NSWorkspace.didWakeNotification) {
+                guard let self, !Task.isCancelled else { return }
+                self.checkDeadline()
+            }
         }
+    }
+
+    private func checkDeadline() {
+        let now = Date()
+        for (id, var state) in states {
+            state.refresh.expire(at: now, interval: intervalSeconds)
+            if state.isStale != states[id]?.isStale { states[id] = state }
+        }
+        if schedule.takeDue(at: now) { refreshAll() }
     }
 
     // MARK: Preview data
@@ -170,6 +329,7 @@ final class AppModel: ObservableObject {
             StoredAccount(name: "备用量", address: "https://backup.example.com", apiPath: "/v1/usage",
                           threshold: 1, key: ""),
         ]
+        settings.accounts[0].budget = BudgetSettings(enabled: true, daily: 1, monthly: 25, currency: "USD")
         settings.menuBarAccountID = settings.accounts.first?.id
         return settings
     }()
@@ -180,15 +340,25 @@ final class AppModel: ObservableObject {
             ModelUsage(model: "example-model", tokens: 1_234_567, actualCost: Decimal(string: "0.001235")),
             ModelUsage(model: "example-large", tokens: nil, actualCost: nil),
         ]
+        let today = CalendarDays.day(of: now)
         let low = BalanceSnapshot(amount: Decimal(string: "3.20")!, unit: "USD", kind: .wallet,
-                                  unlimited: false, models: models, fetchedAt: now)
+                                  unlimited: false, models: models, fetchedAt: now, period: .day,
+                                  windowStart: today, windowEnd: today)
         let healthy = BalanceSnapshot(amount: Decimal(string: "48.00")!, unit: "USD", kind: .wallet,
                                       unlimited: false, models: models, fetchedAt: now.addingTimeInterval(-900))
         let ids = previewSettings.accounts.map { $0.id }
+        var record = LedgerRecord(key: LedgerKey(identity: previewSettings.accounts[0].ledgerIdentity, currency: "USD"))
+        record.observations = [BalanceObservation(fetchedAt: now, amount: 3.20, unit: "USD", kind: .wallet)]
+        for (index, cents) in [85, 49, 70, 32, 51, 30, 76].enumerated() {
+            if let day = CalendarDays.adding(days: -index, to: today) {
+                record.actualDays[day] = ActualDay(day: day, actualCost: Decimal(cents) / 100)
+            }
+        }
         return [
-            ids[0]: AccountState(snapshot: low, lastAttempt: now),
-            ids[1]: AccountState(snapshot: healthy, error: "网络连接失败，请检查网络或请求地址。",
-                                 lastAttempt: now.addingTimeInterval(-60)),
+            ids[0]: AccountState(refresh: BalanceRefreshState(snapshot: low, lastAttempt: now),
+                                 summary: SpendingSummary(record: record, now: now)),
+            ids[1]: AccountState(refresh: BalanceRefreshState(snapshot: healthy, error: "网络连接失败，请检查网络或请求地址。",
+                                                             lastAttempt: now.addingTimeInterval(-60))),
         ]
     }()
 }

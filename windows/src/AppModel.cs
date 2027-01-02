@@ -1,74 +1,37 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using Microsoft.UI.Dispatching;
+using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
 namespace ApiBalancePet;
 
-public sealed class AccountState : INotifyPropertyChanged
+public sealed class AccountState
 {
-    private BalanceSnapshot? snapshot;
-    private string? error;
-    private bool isLoading;
-    private bool isStale;
-
     public AccountState(Account account) => Account = account;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
     public Account Account { get; set; }
-
-    /// Set by the model so templates can tell whether this account feeds the bar.
     public AppModel? Owner { get; set; }
+    public RefreshClock Clock { get; } = new();
+    public BalanceSnapshot? Snapshot => Clock.Snapshot;
+    public string? Error => Clock.Error;
+    public bool IsLoading => Clock.Loading;
+    public bool IsStale { get; set; }
+    public SpendingLedger? Ledger { get; set; }
+    public bool Expanded { get; set; }
+    public int ChartDays { get; set; } = 7;
 
-    public BalanceSnapshot? Snapshot
-    {
-        get => snapshot;
-        set
-        {
-            snapshot = value;
-            Raise();
-            Raise(nameof(Primary));
-            Raise(nameof(Secondary));
-            Raise(nameof(Low));
-            Raise(nameof(LowBadge));
-            Raise(nameof(AmountBrush));
-            Raise(nameof(Models));
-            Raise(nameof(NoUsageNote));
-        }
-    }
+    public bool HasError => !string.IsNullOrEmpty(Error);
 
-    public string? Error
-    {
-        get => error;
-        set { error = value; Raise(); Raise(nameof(Secondary)); Raise(nameof(ErrorText)); Raise(nameof(ErrorBadge)); }
-    }
-
-    public bool IsLoading
-    {
-        get => isLoading;
-        set { isLoading = value; Raise(); Raise(nameof(LoadingBadge)); }
-    }
-
-    public bool IsStale
-    {
-        get => isStale;
-        set { isStale = value; Raise(); Raise(nameof(Secondary)); Raise(nameof(ErrorText)); }
-    }
-
-    public bool HasError => !string.IsNullOrEmpty(error);
-
-    public bool Low => snapshot is { Unlimited: false } s && s.Amount < Account.Threshold;
+    public bool Low => Snapshot is { Unlimited: false } s && s.Amount < Account.Threshold;
 
     /// Large amount line, or a placeholder.
-    public string Primary => snapshot is null ? "—" : snapshot.Unlimited ? "不限额" : AmountText.MenuBar(snapshot.Amount, snapshot.Unit);
+    public string Primary => Snapshot is null ? "—" : Snapshot.Unlimited ? "不限额" : AmountText.MenuBar(Snapshot.Amount, Snapshot.Unit);
 
     public string Secondary
     {
         get
         {
-            if (snapshot is { } s)
+            if (Snapshot is { } s)
             {
                 var kind = s.Kind switch
                 {
@@ -76,13 +39,14 @@ public sealed class AccountState : INotifyPropertyChanged
                     BalanceKind.Quota => "Key 剩余额度",
                     _ => "订阅剩余额度",
                 };
-                return $"{kind} · {(IsStale ? "旧结果 " : "")}{AmountText.Time(s.FetchedAt)}";
+                return $"{kind} · {(IsStale ? "旧结果 · 上次成功 " : "")}{AmountText.Time(Clock.LastSuccess ?? s.FetchedAt)}";
             }
-            return IsLoading ? "正在刷新…" : "尚未刷新";
+            return IsLoading ? "正在刷新…" : Clock.LastAttempt is { } time
+                ? $"上次尝试 {AmountText.Time(time)}" : "尚未刷新";
         }
     }
 
-    public string ErrorText => error is null ? "" : IsStale ? error + "（以下为旧结果）" : error;
+    public string ErrorText => Error ?? "";
 
     public Visibility ErrorBadge => HasError ? Visibility.Visible : Visibility.Collapsed;
     public Visibility LoadingBadge => IsLoading ? Visibility.Visible : Visibility.Collapsed;
@@ -90,10 +54,7 @@ public sealed class AccountState : INotifyPropertyChanged
     public Visibility MenuBarBadge => Account.Id == Owner?.Settings.MenuBarAccountId ? Visibility.Visible : Visibility.Collapsed;
 
     public IReadOnlyList<ModelRow> Models =>
-        snapshot?.Models.Select(m => new ModelRow(m)).ToList() ?? [];
-
-    /// True for a DeepSeek connection with a balance loaded: its /user/balance endpoint returns no model usage.
-    public Visibility NoUsageNote => Account.IsDeepSeek && snapshot is not null ? Visibility.Visible : Visibility.Collapsed;
+        Snapshot?.Models.Select(m => new ModelRow(m)).ToList() ?? [];
 
     public Brush AmountBrush => Low
         ? new SolidColorBrush(Microsoft.UI.Colors.HotPink)
@@ -101,10 +62,6 @@ public sealed class AccountState : INotifyPropertyChanged
             ? primary
             : new SolidColorBrush(Microsoft.UI.Colors.White);
 
-    public void RaiseMenuBarBadge() => Raise(nameof(MenuBarBadge));
-
-    private void Raise([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 /// A model row formatted for display.
@@ -120,9 +77,16 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
 {
     private readonly SettingsStore store = new();
     private readonly BalanceService service = new();
-    private readonly DispatcherQueue dispatcher;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly RefreshSchedule schedule = new();
+    private readonly Dictionary<Guid, CancellationTokenSource> running = [];
+    private readonly string historyPath = Path.Combine(AppSettings.Folder, "spending.json");
+    private SpendingBook book = new();
+    private bool historyReadable = true;
+    private bool disposed;
+    internal BudgetNotifications Notifications { get; } = new();
+    public string HistoryError { get; private set; } = "";
     private readonly bool preview;
-    private System.Threading.Timer? timer;
     /// Per-account request numbers: one account's refresh never invalidates another account's answer.
     private readonly RefreshTracker refreshes = new();
     private AppSettings settings;
@@ -133,11 +97,23 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     public AppModel(bool preview)
     {
         this.preview = preview;
-        dispatcher = DispatcherQueue.GetForCurrentThread();
         settings = preview ? PreviewSettings() : store.Load();
-        RebuildStates();
         if (!preview)
-            timer = new System.Threading.Timer(_ => OnTimer(), null, Timeout.Infinite, Timeout.Infinite);
+        {
+            try
+            {
+                book = SpendingBook.Load(historyPath);
+                book.Prune(DateOnly.FromDateTime(DateTime.Today));
+                if (File.Exists(historyPath)) SaveHistory();
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+            {
+                historyReadable = false;
+                HistoryError = "历史记录读取失败，已保留原文件。";
+            }
+            timer.Tick += OnTimer;
+        }
+        RebuildStates();
     }
 
     public IReadOnlyList<AccountState> States { get; private set; } = [];
@@ -148,74 +124,137 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     public bool IsPreview => preview;
 
     public AccountState? MenuBarState =>
-        States.FirstOrDefault(s => s.Account.Id == settings.MenuBarAccount?.Id) ?? States.FirstOrDefault();
+        States.FirstOrDefault(s => s.Account.Enabled && s.Account.Id == settings.MenuBarAccount?.Id)
+        ?? States.FirstOrDefault(s => s.Account.Enabled);
 
     public void Start()
     {
-        if (timer is null) return;
+        if (preview) return;
         Schedule();
         RefreshAll();
     }
 
-    private void Schedule() =>
-        timer?.Change(TimeSpan.FromSeconds(Math.Max(60, settings.IntervalSeconds)), Timeout.InfiniteTimeSpan);
-
-    private void OnTimer()
+    private void Schedule()
     {
-        foreach (var state in States) state.IsStale = state.Snapshot is not null;
-        RefreshAll();
-        Schedule();
+        timer.Stop();
+        schedule.Reset(DateTimeOffset.Now, settings.IntervalSeconds);
+        timer.Start();
+        Notifications.Configure(States.Any(s => s.Account.Enabled && s.Account.Budgets.Values.Any(b => b.Enabled)));
+    }
+
+    private void OnTimer(object? sender, object args)
+    {
+        var now = DateTimeOffset.Now;
+        var changed = false;
+        foreach (var state in States)
+        {
+            var stale = state.Clock.IsStale(now, settings.IntervalSeconds);
+            if (state.IsStale == stale) continue;
+            state.IsStale = stale;
+            changed = true;
+        }
+        if (changed) Raise(nameof(MenuBarState));
+        if (schedule.TakeDue(now)) RefreshAll();
     }
 
     public void RefreshAll()
     {
-        if (preview) return;
-        foreach (var state in States.Where(s => s.Account.Enabled).ToList())
+        if (preview || disposed) return;
+        foreach (var state in States.Where(s => s.Account.Enabled))
             _ = RefreshAsync(state);
     }
 
     public async Task RefreshAsync(AccountState state)
     {
-        if (preview) return;
         var account = state.Account;
-        if (string.IsNullOrWhiteSpace(account.Address) || string.IsNullOrEmpty(account.ProtectedKey)) return;
+        if (preview || disposed || !account.Enabled || !States.Contains(state) || running.ContainsKey(account.Id)) return;
         var current = refreshes.Begin(account.Id);
-        dispatcher.TryEnqueue(() => state.IsLoading = true);
+        using var cancel = new CancellationTokenSource();
+        running.Add(account.Id, cancel);
+        state.Clock.Begin(DateTimeOffset.Now);
+        Raise(nameof(MenuBarState));
         var period = settings.ShowsUsage ? settings.UsagePeriod : (UsagePeriod?)null;
+        BalanceSnapshot? result = null;
+        string? error = null;
         try
         {
-            var fetched = await service.FetchAsync(account.Address, account.ApiPath, account.Key, period,
-                CancellationToken.None);
-            Apply(account.Id, current, state, fetched, null);
+            var key = account.Key;
+            if (string.IsNullOrWhiteSpace(key)) throw new BalanceException("请在设置中填写 API Key。");
+            result = await service.FetchAsync(account.Address, account.ApiPath, key, period, cancel.Token);
         }
-        catch (BalanceException e)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
+        catch (BalanceException e) { error = e.Message; }
+        catch (Exception) { error = "查询失败，请检查连接后重试。"; }
+        finally
         {
-            Apply(account.Id, current, state, null, e.Message);
+            if (refreshes.Accepts(account.Id, current)) running.Remove(account.Id);
         }
-        catch (Exception e)
+
+        if (disposed || !refreshes.Accepts(account.Id, current)) return;
+        state.Clock.Complete(result, error, DateTimeOffset.Now);
+        state.IsStale = state.Clock.IsStale(DateTimeOffset.Now, settings.IntervalSeconds);
+        if (result != null)
         {
-            Apply(account.Id, current, state, null, "查询失败：" + e.Message);
+            try { Record(state, result); }
+            catch (OverflowException) { HistoryError = "金额超出可统计范围。"; }
+        }
+        Raise(nameof(MenuBarState));
+    }
+
+    private void Record(AccountState state, BalanceSnapshot result)
+    {
+        var date = DateOnly.FromDateTime(result.FetchedAt.Date);
+        var account = state.Account;
+        book.Prune(date);
+        var ledger = book.Add(account.Source, result);
+        state.Ledger = ledger;
+        var before = (ledger.AlertDay, ledger.AlertMonth, ledger.DailyLevel, ledger.MonthlyLevel);
+        var alerts = ledger.Check(date, account.Budget(result.Unit), !result.Unlimited && !state.IsStale);
+        if (!SaveHistory())
+        {
+            (ledger.AlertDay, ledger.AlertMonth, ledger.DailyLevel, ledger.MonthlyLevel) = before;
+            return;
+        }
+        foreach (var alert in alerts)
+            Notifications.Show(account.Name, $"{alert.Message} · {result.Unit}");
+    }
+
+    private bool SaveHistory()
+    {
+        if (!historyReadable || preview) return false;
+        try
+        {
+            book.Save(historyPath);
+            HistoryError = "";
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            HistoryError = "历史记录保存失败，已保留上次保存的数据。";
+            return false;
         }
     }
 
-    private void Apply(Guid accountId, int current, AccountState state, BalanceSnapshot? fetched, string? failure)
+    public void ClearHistory(AccountState state)
     {
-        dispatcher.TryEnqueue(() =>
-        {
-            if (!refreshes.Accepts(accountId, current)) return;
-            state.IsLoading = false;
-            state.IsStale = false;
-            if (fetched is not null)
-            {
-                state.Snapshot = fetched;
-                state.Error = null;
-            }
-            else
-            {
-                state.Error = failure;
-            }
-            Raise(nameof(MenuBarState));
-        });
+        if (preview || disposed || !States.Contains(state) || !historyReadable) return;
+        CancelRefresh(state);
+        book.Clear(state.Account.Source);
+        state.Ledger = null;
+        SaveHistory();
+        Raise(nameof(MenuBarState));
+    }
+
+    private void CancelRefresh(AccountState state)
+    {
+        refreshes.Invalidate(state.Account.Id);
+        state.Clock.Cancel();
+        if (running.Remove(state.Account.Id, out var request)) request.Cancel();
+    }
+
+    private void CancelRefreshes()
+    {
+        foreach (var state in States) CancelRefresh(state);
     }
 
     public void Save(AppSettings next)
@@ -224,7 +263,16 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
         // The settings dialog edits a copy taken when it opened; a drag while it was open already saved a newer
         // position, which must not be overwritten with the older copy.
         next.Bar = settings.Bar;
+        foreach (var account in next.Accounts)
+        {
+            var prior = settings.Accounts.FirstOrDefault(a => a.Id == account.Id);
+            if (prior != null && !prior.SameSource(account)) account.SourceRevision = Guid.NewGuid();
+        }
         store.Save(next);
+        CancelRefreshes();
+        foreach (var old in settings.Accounts.Where(a => !next.Accounts.Any(n => n.Source == a.Source)))
+            book.Clear(old.Source);
+        SaveHistory();
         settings = next;
         RebuildStates();
         Schedule();
@@ -253,9 +301,16 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
         var previous = States.ToDictionary(s => s.Account.Id);
         States = settings.Accounts.Select(account =>
         {
-            var state = previous.TryGetValue(account.Id, out var old) ? old : new AccountState(account);
+            var state = previous.TryGetValue(account.Id, out var old) && old.Account.Source == account.Source
+                ? old : new AccountState(account);
             state.Account = account;
             state.Owner = this;
+            if (state.Snapshot == null && book.Latest(account.Source) is { } stored)
+            {
+                state.Clock.Complete(stored with { Provider = Providers.Resolve(account.Address, account.ApiPath).Id }, null);
+                state.Ledger = book.For(account.Source, stored.Unit, stored.Kind);
+            }
+            state.IsStale = state.Clock.IsStale(DateTimeOffset.Now, settings.IntervalSeconds);
             return state;
         }).ToList();
         Raise(nameof(States));
@@ -274,18 +329,23 @@ public sealed class AppModel : INotifyPropertyChanged, IDisposable
     {
         if (!preview || States.Count == 0) return;
         var models = new List<ModelUsage> { new("example-model", 1_234_567, 0.001235m), new("example-large", null, null) };
-        States[0].Snapshot = new BalanceSnapshot(3.20m, "USD", BalanceKind.Wallet, false, models, DateTimeOffset.Now);
+        States[0].Clock.Complete(new BalanceSnapshot(3.20m, "USD", BalanceKind.Wallet, false, models, DateTimeOffset.Now), null);
         if (States.Count > 1)
         {
-            States[1].Snapshot = new BalanceSnapshot(48.00m, "USD", BalanceKind.Wallet, false, models,
-                DateTimeOffset.Now.AddMinutes(-15));
-            States[1].Error = "网络连接失败，请检查网络或请求地址。";
+            States[1].Clock.Complete(new BalanceSnapshot(48.00m, "USD", BalanceKind.Wallet, false, models,
+                DateTimeOffset.Now.AddMinutes(-15)), null);
+            States[1].Clock.Complete(null, "网络连接失败，请检查网络或请求地址。");
+            States[1].IsStale = true;
         }
     }
 
     public void Dispose()
     {
-        timer?.Dispose();
+        disposed = true;
+        timer.Stop();
+        timer.Tick -= OnTimer;
+        CancelRefreshes();
+        Notifications.Dispose();
         service.Dispose();
     }
 

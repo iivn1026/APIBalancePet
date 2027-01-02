@@ -87,8 +87,8 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
                 Text("路径从站点根目录开始；地址中的路径会被替换，留空使用 /v1/usage。")
                     .font(.caption).foregroundStyle(.secondary)
-                if draft.accounts[index].isDeepSeek {
-                    Text("DeepSeek 的余额接口是 /user/balance，只返回余额（CNY/USD），不提供模型用量。")
+                if let hint = draft.accounts[index].providerHint {
+                    Text(hint)
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
@@ -106,6 +106,7 @@ struct SettingsView: View {
                 Text("Key 保存在登录钥匙串，不写入配置文件。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            budgetForm(index: index)
             Section("显示") {
                 Toggle("启用此连接", isOn: $draft.accounts[index].isEnabled)
                 Toggle("菜单栏显示此连接", isOn: menuBarBinding(index: index))
@@ -125,12 +126,48 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private func budgetForm(index: Int) -> some View {
+        let account = draft.accounts[index]
+        let unit = model.states[account.id]?.snapshot?.unit.uppercased()
+            ?? (account.isDeepSeek ? "CNY" : "USD")
+        let units = Set(["CNY", "USD", unit, account.budget.currency ?? unit]).sorted()
+        return Section("消费预算") {
+            Toggle("启用预算提醒", isOn: Binding(get: { draft.accounts[index].budget.enabled }, set: { enabled in
+                draft.accounts[index].budget.enabled = enabled
+                if enabled && draft.accounts[index].budget.currency == nil {
+                    draft.accounts[index].budget.currency = unit
+                }
+            }))
+            if account.budget.enabled {
+                Picker("计价单位", selection: Binding(get: { draft.accounts[index].budget.currency ?? unit },
+                                                      set: { draft.accounts[index].budget.currency = $0 })) {
+                    ForEach(units, id: \.self) { Text($0).tag($0) }
+                }
+                TextField("日预算", value: $draft.accounts[index].budget.daily,
+                          format: .number, prompt: Text("留空关闭"))
+                TextField("月预算", value: $draft.accounts[index].budget.monthly,
+                          format: .number, prompt: Text("留空关闭"))
+                Text("仅对所选单位生效。金额须大于 0，达到 80% 和 100% 时各提醒一次，估算值会标注。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.notificationStatus == .denied {
+                    Text("请在系统设置中允许通知。余额卡片仍会展示提醒。")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
     private func menuBarBinding(index: Int) -> Binding<Bool> {
         Binding {
             draft.accounts[index].showsInMenuBar
         } set: { value in
             var account = draft.accounts[index]
             account.showsInMenuBar = value
+            if value {
+                for other in draft.accounts.indices where other != index {
+                    draft.accounts[other].showsInMenuBar = false
+                }
+            }
             draft.accounts[index] = account
         }
     }
@@ -182,10 +219,11 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.regular)
                     .help("添加连接")
-                    Button("DeepSeek", action: addDeepSeekAccount)
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
-                        .help("添加 DeepSeek 连接（地址 https://api.deepseek.com，路径 /user/balance）")
+                    Menu("预设") {
+                        Button("DeepSeek") { addPreset(.deepseek) }
+                        Button("OpenRouter") { addPreset(.openrouter) }
+                    }
+                    .fixedSize()
                     Button(role: .destructive, action: removeSelected) {
                         Label("删除连接", systemImage: "minus")
                             .labelStyle(.iconOnly)
@@ -226,8 +264,8 @@ struct SettingsView: View {
 
     private func load() {
         draft = model.draft
-        if selection == nil {
-            if selection == nil { selection = draft.accounts.first?.id }
+        if !draft.accounts.contains(where: { $0.id == selection }) {
+            selection = draft.accounts.first?.id
         }
         errors = []
     }
@@ -241,11 +279,15 @@ struct SettingsView: View {
         tab = .connections
     }
 
-    /// Adds a ready-made DeepSeek connection: name, address and balance path filled in; only the API Key is left for the user.
-    private func addDeepSeekAccount() {
-        var name = "DeepSeek"
-        if draft.accounts.contains(where: { $0.name == name }) { name = "DeepSeek \(draft.accounts.count + 1)" }
-        var account = AccountDraft.deepSeek(name: name)
+    private func addPreset(_ provider: ProviderID) {
+        guard let preset = provider.descriptor.presets.first else { return }
+        var name = preset.name
+        var index = 2
+        while draft.accounts.contains(where: { $0.name == name }) {
+            name = "\(preset.name) \(index)"
+            index += 1
+        }
+        var account = AccountDraft.preset(provider, name: name)
         account.showsInMenuBar = !draft.accounts.contains(where: \.showsInMenuBar)
         draft.accounts.append(account)
         selection = account.id
@@ -306,7 +348,7 @@ private struct AccountRow: View {
 
     private var summary: String {
         if let state, let snapshot = state.snapshot {
-            let amount = snapshot.unlimited ? "不限额" : AmountFormat.menuBar(snapshot.amount, unit: snapshot.unit)
+            let amount = snapshot.amount.map { AmountFormat.menuBar($0, unit: snapshot.unit) } ?? "不限额"
             return state.error == nil ? amount : "\(amount) · 刷新失败"
         }
         if let state, let error = state.error { return error }

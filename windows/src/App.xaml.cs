@@ -79,6 +79,7 @@ public partial class App : Application
         PlacePill();
         model.PropertyChanged += (_, _) => Post(UpdatePill);
         model.AccountsChanged += (_, _) => Post(UpdatePill);
+        model.Notifications.OpenPanel += () => Post(ShowPanel);
         model.Start();
         Log("stage: started");
     }
@@ -111,9 +112,8 @@ public partial class App : Application
     {
         var areas = new List<(int, int, int, int)>();
         var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        // Only the monitor handle is needed; the ref rect and the other parameters are declared because the
-        // delegate requires them, and left unnamed so the compiler does not warn about them being unused.
-        EnumDisplayMonitors(0, 0, (monitor, _, ref _, _) =>
+        // Explicit ref parameter types keep the callback compatible with the .NET 8 SDK.
+        EnumDisplayMonitors(0, 0, (nint monitor, nint _, ref LayeredPill.Rect _, nint _) =>
         {
             if (GetMonitorInfoW(monitor, ref info))
             {

@@ -1,0 +1,517 @@
+{
+  "_note": "Synthetic ledger cases shared by the Swift and C# suites. Times are unix seconds at local noon (+08:00 in the tests) so dates are unambiguous. 'expect' lists the values the analysis must produce.",
+  "cases": [
+    {
+      "name": "balance-only-day-trade",
+      "description": "100 -> 90 -> 140 -> 135 on one day: 10 spent, then a top-up resets the baselines, then 5 more. The 50 increase is never called a top-up.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-01T09:00:00+08:00",
+          "amount": "100"
+        },
+        {
+          "at": "2027-03-01T10:00:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-01T11:00:00+08:00",
+          "amount": "140"
+        },
+        {
+          "at": "2027-03-01T12:00:00+08:00",
+          "amount": "135"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "estimatedDays": {
+          "2027-03-01": "15"
+        },
+        "notAttributedDays": {},
+        "actualDays": {},
+        "balances": {
+          "2027-03-01": [
+            "100",
+            "90",
+            "140",
+            "135"
+          ]
+        },
+        "minSampleDays": {
+          "2027-03-01": 0
+        }
+      }
+    },
+    {
+      "name": "balance-only-repeat-refresh-does-not-add",
+      "description": "Repeating the same balance ten more times adds nothing.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-01T09:00:00+08:00",
+          "amount": "100"
+        },
+        {
+          "at": "2027-03-01T09:05:00+08:00",
+          "amount": "100"
+        },
+        {
+          "at": "2027-03-01T09:10:00+08:00",
+          "amount": "100"
+        },
+        {
+          "at": "2027-03-01T10:00:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-01T10:05:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-01T10:10:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-01T11:00:00+08:00",
+          "amount": "140"
+        },
+        {
+          "at": "2027-03-01T12:00:00+08:00",
+          "amount": "135"
+        },
+        {
+          "at": "2027-03-01T12:05:00+08:00",
+          "amount": "135"
+        },
+        {
+          "at": "2027-03-01T12:10:00+08:00",
+          "amount": "135"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "estimatedDays": {
+          "2027-03-01": "15"
+        },
+        "notAttributedDays": {}
+      }
+    },
+    {
+      "name": "real-daily-actual-wins",
+      "description": "The same-day actual spend is 12; the estimated 15 for that day is not shown or summed.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-01T09:00:00+08:00",
+          "amount": "100"
+        },
+        {
+          "at": "2027-03-01T10:00:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-01T11:00:00+08:00",
+          "amount": "140"
+        },
+        {
+          "at": "2027-03-01T12:00:00+08:00",
+          "amount": "135"
+        }
+      ],
+      "settlements": [
+        {
+          "day": "2027-03-01",
+          "date": "2027-03-01",
+          "actualCost": "12",
+          "tokens": 1200,
+          "models": [
+            {
+              "model": "example-model",
+              "tokens": 1200,
+              "cost": "12"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "actualDays": {
+          "2027-03-01": "12"
+        },
+        "estimatedDays": {},
+        "notAttributedDays": {}
+      }
+    },
+    {
+      "name": "real-actual-zero-day",
+      "description": "A confirmed zero-spend day is real data, not a gap, and needs no estimate.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-09T09:00:00+08:00",
+          "amount": "40"
+        },
+        {
+          "at": "2027-03-09T18:00:00+08:00",
+          "amount": "37"
+        }
+      ],
+      "settlements": [
+        {
+          "day": "2027-03-09",
+          "date": "2027-03-09",
+          "actualCost": "0",
+          "tokens": 0,
+          "models": []
+        }
+      ],
+      "expect": {
+        "actualDays": {
+          "2027-03-09": "0"
+        },
+        "estimatedDays": {},
+        "notAttributedDays": {}
+      }
+    },
+    {
+      "name": "cross-midnight-not-attributed",
+      "description": "One interval crosses local midnight, so the 7 spent between the two snapshots belongs to no single day.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-02T23:30:00+08:00",
+          "amount": "50"
+        },
+        {
+          "at": "2027-03-03T00:30:00+08:00",
+          "amount": "43"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "notAttributedDays": {
+          "2027-03-03": "7"
+        },
+        "estimatedDays": {},
+        "minSampleDays": {
+          "2027-03-03": 0
+        }
+      }
+    },
+    {
+      "name": "cross-month-not-attributed",
+      "description": "31 Mar -> 1 Apr: the difference is reported under April as unattributed and counts toward neither month.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-31T23:00:00+08:00",
+          "amount": "80"
+        },
+        {
+          "at": "2027-04-01T07:00:00+08:00",
+          "amount": "30"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "notAttributedDays": {
+          "2027-04-01": "50"
+        },
+        "monthTotals": {
+          "2027-03": "0",
+          "2027-04": "0"
+        }
+      }
+    },
+    {
+      "name": "same-day-partial-range-around-midnight",
+      "description": "Two same-day drops (6 and 10) sit right around midnight. The interval from 23:00 to 00:30 crosses into the next day: its 10 is not attributed to the day it ends on.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-05T00:30:00+08:00",
+          "amount": "60"
+        },
+        {
+          "at": "2027-03-05T00:45:00+08:00",
+          "amount": "54"
+        },
+        {
+          "at": "2027-03-05T09:00:00+08:00",
+          "amount": "44"
+        },
+        {
+          "at": "2027-03-06T23:00:00+08:00",
+          "amount": "44"
+        },
+        {
+          "at": "2027-03-07T00:30:00+08:00",
+          "amount": "34"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "notAttributedDays": {
+          "2027-03-07": "10"
+        },
+        "estimatedDays": {
+          "2027-03-05": "16"
+        },
+        "estimatedSample": {
+          "2027-03-05": false
+        },
+        "minSampleDays": {
+          "2027-03-05": 1
+        }
+      }
+    },
+    {
+      "name": "increase-only-is-not-income",
+      "description": "140 after 90 is an increase, not negative spending and not income.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-06T09:00:00+08:00",
+          "amount": "90"
+        },
+        {
+          "at": "2027-03-06T10:00:00+08:00",
+          "amount": "140"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "estimatedDays": {
+          "2027-03-06": "0"
+        },
+        "notAttributedDays": {},
+        "increaseEvents": 1
+      }
+    },
+    {
+      "name": "rounding-tenths-exact",
+      "description": "0.30 -> 0.10 -> 0.05 -> 0.03 in USD: debts are exact decimals, not binary float noise.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-07T09:00:00+08:00",
+          "amount": "0.30"
+        },
+        {
+          "at": "2027-03-07T10:00:00+08:00",
+          "amount": "0.10"
+        },
+        {
+          "at": "2027-03-07T11:00:00+08:00",
+          "amount": "0.05"
+        },
+        {
+          "at": "2027-03-07T12:00:00+08:00",
+          "amount": "0.03"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "estimatedDays": {
+          "2027-03-07": "0.27"
+        }
+      }
+    },
+    {
+      "name": "currencies-stay-apart",
+      "description": "A USD drop and a CNY drop on the same day are listed separately and never added together.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-08T09:00:00+08:00",
+          "amount": "10",
+          "currency": "USD"
+        },
+        {
+          "at": "2027-03-08T10:00:00+08:00",
+          "amount": "7",
+          "currency": "USD"
+        },
+        {
+          "at": "2027-03-08T09:00:00+08:00",
+          "amount": "50",
+          "currency": "CNY"
+        },
+        {
+          "at": "2027-03-08T10:00:00+08:00",
+          "amount": "42",
+          "currency": "CNY"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "dayTotalsByCurrency": {
+          "USD": {
+            "2027-03-08": "3"
+          },
+          "CNY": {
+            "2027-03-08": "8"
+          }
+        }
+      }
+    },
+    {
+      "name": "kind-stays-apart",
+      "description": "Wallet 10 -> 7 (3) and subscription 9 -> 5 (4) are two chains of the same currency: each has a complete interval and they never offset each other.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-08T09:00:00+08:00",
+          "amount": "10",
+          "kind": "wallet"
+        },
+        {
+          "at": "2027-03-08T10:00:00+08:00",
+          "amount": "7",
+          "kind": "wallet"
+        },
+        {
+          "at": "2027-03-08T09:00:00+08:00",
+          "amount": "9",
+          "kind": "subscription"
+        },
+        {
+          "at": "2027-03-08T10:00:00+08:00",
+          "amount": "5",
+          "kind": "subscription"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "dayTotalsByKind": {
+          "wallet": {
+            "2027-03-08": "3"
+          },
+          "subscription": {
+            "2027-03-08": "4"
+          }
+        }
+      }
+    },
+    {
+      "name": "unlimited-subscription-is-not-usable-balance",
+      "description": "A subscription reporting unlimited (-1) has no finite amount: it is never counted as 0 or as money spent and cannot estimate days.",
+      "currency": "USD",
+      "kind": "subscription",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-01T09:00:00+08:00",
+          "amount": "-1",
+          "unlimited": true
+        },
+        {
+          "at": "2027-03-01T10:00:00+08:00",
+          "amount": "-1",
+          "unlimited": true
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "ignoredObservations": 2,
+        "estimatedDays": {},
+        "notAttributedDays": {}
+      }
+    },
+    {
+      "name": "subscription-remaining-is-usable",
+      "description": "A finite subscription remaining amount is usable balance of kind subscription.",
+      "currency": "USD",
+      "kind": "subscription",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-10T09:00:00+08:00",
+          "amount": "50"
+        },
+        {
+          "at": "2027-03-10T12:00:00+08:00",
+          "amount": "43"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "estimatedDays": {
+          "2027-03-10": "7"
+        }
+      }
+    },
+    {
+      "name": "day-starting-with-unattributed-interval-is-not-complete",
+      "description": "On 2027-03-04 the only drop (5) crosses midnight from the previous day, so that day is not a complete comparable day; a run of such days does not count as sample.",
+      "currency": "USD",
+      "kind": "wallet",
+      "account": "4d5f4dcf-6593-4e96-bf5f-0aa232465009",
+      "source": "generic:gateway.example.com/v1/usage",
+      "observations": [
+        {
+          "at": "2027-03-03T23:00:00+08:00",
+          "amount": "60"
+        },
+        {
+          "at": "2027-03-04T00:30:00+08:00",
+          "amount": "55"
+        },
+        {
+          "at": "2027-03-04T23:00:00+08:00",
+          "amount": "55"
+        },
+        {
+          "at": "2027-03-05T00:30:00+08:00",
+          "amount": "52"
+        }
+      ],
+      "settlements": [],
+      "expect": {
+        "notAttributedDays": {
+          "2027-03-04": "5",
+          "2027-03-05": "3"
+        },
+        "estimatedDays": {},
+        "minSampleDays": {
+          "2027-03-04": 0
+        }
+      }
+    }
+  ]
+}
