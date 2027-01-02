@@ -5,6 +5,7 @@
 - v1.0.0：Windows 端桌宠（Python 实现）。
 - v3.0.0：两端均为状态栏设计，使用各平台原生框架重写（macOS SwiftUI 菜单栏应用、Windows WinUI 3 任务栏余额条）。
 - v3.1.0：新增 DeepSeek 余额查询；修复多个连接时后添加的账号导致其它账号无法刷新（只剩一个能刷新）的问题。
+- v3.1.1：macOS 端改为 arm64 + x86_64 通用二进制（lipo 合并，Intel 与 Apple 芯片原生运行）；Windows 端无功能变化。
 
 ## 功能
 
@@ -127,16 +128,19 @@ tools/    本机 VirtualBox 虚拟机辅助脚本
 ```sh
 cd macos
 swift test                              # 核心逻辑测试
-swift build -c release
-./build.sh --dmg                        # dist/：.app、ZIP、DMG、SHA256SUMS.txt
-.build/release/APIBalancePet --smoke-test
+./build.sh --dmg                        # dist/：通用 .app、ZIP、DMG、SHA256SUMS.txt
+.build/apple/Products/Release/APIBalancePet --smoke-test
 ```
+
+`build.sh` 用 `swift build -c release --arch x86_64 --arch arm64` 编译两个架构，再用 `lipo -create` 合并为通用可执行文件，产物名为 `APIBalancePet-3.1.1-macOS-universal.zip` / `APIBalancePet-v3.1.1-macOS-universal.dmg`。安装后可用 `lipo -archs /Applications/APIBalancePet.app/Contents/MacOS/APIBalancePet` 确认输出 `x86_64 arm64`。
+
+
 
 `--capture panel|settings|menubar <path>` 可把界面离屏渲染成 PNG，用于检查布局。
 
 ### Windows
 
-WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-3.1.0-win-x64.zip` 与校验文件；本地 Windows 环境：
+WinUI 3 只能在 Windows 上构建。推送到 `main` 或手动运行 GitHub Actions `windows` 工作流即可得到 `APIBalancePet-3.1.1-win-x64.zip` 与校验文件；本地 Windows 环境：
 
 ```powershell
 cd windows
